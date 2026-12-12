@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>엘리멘탈 팩 — 카드 수집 대전 게임</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">🎴 <b>엘리멘탈</b> 팩</div>
+    <nav class="nav">
+      <button data-s="home">홈</button>
+      <button data-s="battle">대전</button>
+      <button data-s="collection">도감</button>
+      <button data-s="deck">덱</button>
+    </nav>
+    <div class="res" id="res"></div>
+  </header>
+
+  <main id="app"></main>
+
+  <div id="overlay" class="overlay hidden"></div>
+  <div id="modal" class="modal hidden"></div>
+  <div id="toast" class="toast"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/pack.js"></script>
+  <script src="js/battle.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
