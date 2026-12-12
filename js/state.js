@@ -6,6 +6,8 @@ const FREE_CAP = 2;                        // 최대 2개까지 쌓임
 const PACK_PRICE = 100;
 // 테스트용: 게임을 열 때마다 골드를 이 값까지 채워 준다. 정식 버전에서는 0으로 바꾸면 꺼진다.
 const TEST_GOLD = 50000;
+// 테스트 모드: 홈에 '다음 팩 마지막 카드 등급' 선택 버튼이 나온다 (TEST_GOLD를 0으로 하면 함께 꺼짐)
+const TEST_MODE = TEST_GOLD > 0;
 const DECK_SIZE = 12;
 const STARTER = ['f01', 'f01', 'f03', 'f03', 'f05', 'f05', 'g02', 'g02', 'g03', 'g03', 'g05', 'g05'];
 

@@ -45,7 +45,7 @@ function renderStatus() {
       </span>
     </button>
     <div class="pills">
-      <button class="pill" title="골드 · 팩 구매" onclick="showShop()">${ICON.coin}<b class="dt">${fmtNum(S.gold)}</b><i class="pill-plus">${ICON.plus}</i></button>
+      <div class="pill" title="골드">${ICON.coin}<b class="dt">${fmtNum(S.gold)}</b></div>
       <div class="pill" title="가루 · 카드 제작에 사용">${ICON.dust}<b class="dt">${fmtNum(S.dust)}</b></div>
       <div class="pill" title="열 수 있는 팩">${ICON.ticket}<b class="dt">${packCount()}</b></div>
     </div>`;
@@ -102,22 +102,19 @@ function renderHome() {
           ${packHTML('body')}${packHTML('top')}
           <div class="cut-line"><i class="cut-fill" id="cutFill"></i></div>
           ${n ? '<div class="swipe-hint"><i></i></div>' : '<div class="pk-lock">충전 중</div>'}
+          ${n ? `<i class="pk-badge dt">×${n}</i>` : ''}
         </div>
       </div>
 
       <div class="home-hint">${n
-        ? (first ? `환영 선물로 팩 <b>${n}</b>개가 도착했어요! 팩 윗부분을 옆으로 밀어서 뜯어보세요` : '팩 윗부분을 옆으로 밀어서 뜯어보세요')
-        : '무료 팩이 충전되면 다시 열 수 있어요'}</div>
+        ? (first ? `환영 선물로 팩 <b>${n}</b>개가 도착했어요!<br>팩을 탭하거나 윗부분을 옆으로 밀어서 뜯어보세요` : '팩을 탭하거나 윗부분을 옆으로 밀어서 뜯어보세요')
+        : '팩이 없어요 · 무료 팩 충전을 기다리거나 <b>상점</b>에서 구매하세요'}</div>
 
-      <div class="home-cta">
-        ${n ? `<button class="btn cta xl wide" onclick="autoCutHome()"><span class="dt">팩 열기</span><span class="cnt dt">${n}</span></button>`
-          : `<button class="btn cta xl wide" ${S.gold >= PACK_PRICE ? '' : 'disabled'} onclick="buyPack()">${ICON.coin}<span class="dt">${PACK_PRICE} 팩 구매</span></button>`}
-      </div>
-
-      <div class="buy-row">
-        <button class="btn sm green" ${S.gold >= PACK_PRICE ? '' : 'disabled'} onclick="buyPack(1)">${ICON.plus}<span class="dt">1팩</span><em>${ICON.coin}${PACK_PRICE}</em></button>
-        <button class="btn sm green" ${S.gold >= PACK_PRICE * 10 ? '' : 'disabled'} onclick="buyPack(10)">${ICON.plus}<span class="dt">10팩</span><em>${ICON.coin}${fmtNum(PACK_PRICE * 10)}</em></button>
-      </div>
+      ${TEST_MODE ? `<div class="test-box">
+        <span class="tb-lb">테스트 · 다음 팩 마지막 카드</span>
+        <div class="tb-seg" id="testSeg">${[['', '랜덤'], ['R', '희귀'], ['E', '영웅'], ['L', '전설']].map(([v, l]) =>
+          `<button class="t-${v || 'X'}${(S.testLast || '') === v ? ' on' : ''}" onclick="setTestLast('${v}')">${l}</button>`).join('')}</div>
+      </div>` : ''}
 
       <div class="pity">
         <div class="pity-row e"><span class="dt">영웅 확정</span><i class="pbar"><b style="width:${(S.pity.e / PACK_RATES.pityE) * 100}%"></b><em class="dt">${PACK_RATES.pityE - S.pity.e}팩 남음</em></i></div>
@@ -125,6 +122,14 @@ function renderHome() {
       </div>
     </div>`;
   attachCut($('#pkStack'), doCut, autoCutHome);
+}
+
+// 테스트: 다음 팩(들)의 마지막 카드 등급 고정. 다시 '랜덤'을 누르기 전까지 유지된다.
+function setTestLast(v) {
+  S.testLast = v || null;
+  save();
+  document.querySelectorAll('#testSeg button').forEach(b => b.classList.toggle('on', b.classList.contains('t-' + (v || 'X'))));
+  toast(v ? `다음 팩 마지막 카드: <b>${RARITY[v].name}</b>` : '마지막 카드: 랜덤');
 }
 
 // ---------- 도감 ----------
@@ -414,6 +419,7 @@ function confirmReset() {
 // ---------- 시작 ----------
 window.addEventListener('DOMContentLoaded', () => {
   injectElementStyles();
+  injectArtDefs();
   loadState();
   go('home');
 

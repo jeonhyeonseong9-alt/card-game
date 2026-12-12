@@ -53,16 +53,20 @@ function cardHTML(id, o = {}) {
   const c = CARD_MAP[id], el = ELEMENTS[c.el], r = RARITY[c.rar];
   const cost = o.cost ?? c.cost, pow = o.pow ?? c.pow;
   const locked = !!o.locked;
+  const fancy = c.rar === 'E' || c.rar === 'L';
   return `<div class="card ${o.size || 'md'} r-${c.rar}${o.shiny ? ' shiny' : ''}${locked ? ' locked' : ''}" data-el="${c.el}" style="--rc:${r.color}">
     <div class="card-inner">
-      <div class="c-art">${locked ? '<span class="c-q">?</span>' : `<span class="c-emoji">${c.emoji}</span>`}</div>
+      <div class="c-art">${artHTML(id)}${locked ? '<span class="c-q">?</span>' : ''}</div>
       <div class="c-cost${cost < c.cost ? ' up' : ''}">${cost}</div>
       <div class="c-pow ${o.powCls || ''}">${pow}</div>
-      <div class="c-name">${locked ? '???' : c.name}</div>
-      <div class="c-text">${locked ? '' : abilityText(c)}</div>
-      <div class="c-foot"><span class="c-type">${elIcon(c.el)}${el.name}</span><span class="c-no">${String(c.no).padStart(3, '0')}/${CARDS.length}</span><i class="c-gem"></i></div>
+      <div class="c-body">
+        <div class="c-name">${locked ? '???' : c.name}</div>
+        <div class="c-text">${locked ? '' : abilityText(c)}</div>
+        <div class="c-foot"><span class="c-type">${elIcon(c.el)}${el.name}</span><span class="c-no">${String(c.no).padStart(3, '0')}/${CARDS.length}</span><i class="c-gem"></i></div>
+      </div>
     </div>
-    <div class="foil"></div><div class="glare"></div>
+    ${fancy && !locked ? ornHTML(c.rar) : ''}
+    <div class="foil"></div><div class="sparkle"></div><div class="glare"></div>
     ${o.badge ? `<div class="badge">${o.badge}</div>` : ''}
   </div>`;
 }
@@ -164,14 +168,14 @@ function flashScreen() {
   setTimeout(() => f.remove(), 900);
 }
 
-function popLabel(text, kind) {
+function popLabel(text, kind, ms = 1500) {
   const host = $('#overlay');
   if (!host) return;
   const d = document.createElement('div');
   d.className = 'pop-label ' + kind;
   d.innerHTML = `<span>${text}</span>`;
   host.appendChild(d);
-  setTimeout(() => d.remove(), 1500);
+  setTimeout(() => d.remove(), ms);
 }
 
 function fmtNum(n) { return Number(n).toLocaleString('ko-KR'); }

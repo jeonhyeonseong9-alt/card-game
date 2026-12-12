@@ -20,6 +20,9 @@ const Tilt = (() => {
     el.style.setProperty('--ga', Math.min(1, 0.45 + Math.hypot(rx, ry) / MAX).toFixed(2));
     el.style.setProperty('--sx', (-ry * 0.7).toFixed(1) + 'px');
     el.style.setProperty('--sy', (rx * 0.7 + 18).toFixed(1) + 'px');
+    // 전설 카드 레이어 입체감(패럴랙스)용: -1 ~ 1
+    el.style.setProperty('--px', (ry / MAX).toFixed(3));
+    el.style.setProperty('--py', (-rx / MAX).toFixed(3));
   }
   const schedule = () => { if (!raf) raf = requestAnimationFrame(paint); };
 
@@ -62,6 +65,8 @@ const Tilt = (() => {
     el.style.transition = immediate ? 'none' : 'transform .75s cubic-bezier(.17,1.45,.4,1)';
     el.style.transform = '';
     el.style.removeProperty('--ga');
+    el.style.setProperty('--px', '0');
+    el.style.setProperty('--py', '0');
     setTimeout(() => { if (!el.classList.contains('tilting')) el.style.transition = ''; }, 800);
   }
 

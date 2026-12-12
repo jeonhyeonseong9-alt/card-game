@@ -66,6 +66,13 @@ function openPack() {
   const hasE = hasL || rars.includes('E');
   if (!hasL && S.pity.l + 1 >= PACK_RATES.pityL) { rars[4] = 'L'; pityHit = 'L'; }
   else if (!hasE && S.pity.e + 1 >= PACK_RATES.pityE) { rars[4] = 'E'; pityHit = 'E'; }
+  // 테스트: 마지막 카드 등급 고정 (다른 칸은 그 등급을 넘지 않게)
+  const force = TEST_MODE ? S.testLast : null;
+  if (force && RARITY[force]) {
+    const ord = RARITY[force].order;
+    rars = rars.map(r => (RARITY[r].order > ord ? force : r));
+    rars[4] = force;
+  }
   S.pity.l = rars.includes('L') ? 0 : S.pity.l + 1;
   S.pity.e = (rars.includes('E') || rars.includes('L')) ? 0 : S.pity.e + 1;
 
@@ -95,7 +102,7 @@ function packHTML(extra = '') {
       <div class="pk-crimp t"></div><div class="pk-crimp b"></div>
       <div class="pk-brand">ELEMENTAL</div>
       <div class="pk-set">원소의 각성</div>
-      <div class="pk-hero"><span>🐉</span></div>
+      <div class="pk-hero">${svgW('0 0 200 200', charSVG('f10'), 'xMidYMid meet')}</div>
       <div class="pk-orbs">${Object.keys(ELEMENTS).map(k => elIcon(k)).join('')}</div>
       <div class="pk-count">카드 5장</div>
       <div class="pk-foil"></div>
@@ -175,11 +182,12 @@ function autoCutHome() {
 // ---------- 카드 더미 공개 ----------
 function stackItemHTML(r, i) {
   const c = CARD_MAP[r.id];
-  // 마지막 카드는 등급과 상관없이 엎어 두고 피날레 연출로 공개
+  // 엎어 두는 건 '마지막 카드가 영웅·전설일 때'뿐. 나머지(희귀 포함)는 모두 앞면.
+  // 엎은 카드는 중립색으로만 빛나고, 탭해서 차징이 시작될 때 등급 색이 드러난다.
   const last = i === PACK_RES.cards.length - 1;
-  const special = last || c.rar === 'R' || c.rar === 'E' || c.rar === 'L' || r.shiny;
+  const down = last && (c.rar === 'E' || c.rar === 'L');
   const badge = r.isNew ? 'NEW' : r.newShiny ? '반짝 NEW' : '';
-  const cls = special ? `down glow-${c.rar}${r.shiny ? ' glow-shiny' : ''}` : 'flipped';
+  const cls = down ? 'down glow-N' : 'flipped';
   return `<div class="stk ${cls}" id="stk${i}" style="--d:${i * 70}ms">
     <div class="stk-in">
       <div class="stk-back">${cardBackHTML('xl')}</div>
@@ -223,15 +231,16 @@ function restack() {
     d.className = i < REVEAL_I ? 'done' : i === REVEAL_I ? 'on' : '';
   });
   const tip = $('#stgTip'), top = topStk();
-  // 뒤의 회전 광선 색 = 맨 위 카드 등급 (엎어진 희귀 이상은 예고 색)
+  // 뒤의 회전 광선 색 = 맨 위 카드 등급. 엎어진 마지막 카드는 중립색(등급 비밀)
   const stackEl = $('#stack');
   if (stackEl && top) {
     const r = PACK_RES.cards[REVEAL_I], rar = CARD_MAP[r.id].rar;
-    stackEl.style.setProperty('--ray', RARITY[rar].color);
-    stackEl.dataset.rar = rar;
+    const hidden = !top.classList.contains('flipped');
+    stackEl.style.setProperty('--ray', hidden ? '#AFC2E8' : RARITY[rar].color);
+    stackEl.dataset.rar = hidden ? 'N' : rar;
   }
   if (tip) {
-    tip.innerHTML = !top ? '' : !top.classList.contains('flipped') ? '빛나는 카드! 탭해서 뒤집어 보세요'
+    tip.innerHTML = !top ? '' : !top.classList.contains('flipped') ? '<b>마지막 카드!</b> 탭해서 뒤집어 보세요'
       : IS_TOUCH ? '탭하거나 옆으로 넘기기 · <b>길게 누른 채 움직이면 3D</b>'
         : '클릭하거나 옆으로 넘기기 · <b>우클릭 드래그로 3D</b>';
   }
@@ -277,100 +286,157 @@ function stackAdvance(dir) {
   if (REVEAL_I >= total) return;
   const el = topStk();
   if (!el.classList.contains('flipped')) {
-    // 뒤집기 전 '차징': 카드가 떨리며 빛이 커진 뒤 공개 (기대감 연출)
+    // 엎어진 카드는 마지막 영웅·전설뿐 → 등급별 피날레
     if (el.classList.contains('charging')) return;
-    const i = REVEAL_I;
-    if (i === total - 1) { finaleReveal(el, i); return; }
-    el.classList.add('charging');
-    vibrate(10);
-    setTimeout(() => { el.classList.remove('charging'); if (el.isConnected && REVEAL_I === i) revealStk(el, i); }, 420);
+    finaleReveal(el, REVEAL_I);
     return;
   }
+  if (el.classList.contains('fin-pop')) return; // 희귀 피날레 중엔 넘기지 않음
   el.style.transition = 'transform .42s cubic-bezier(.45,.05,.55,.95), opacity .42s';
   el.style.transform = `translateX(${dir * 135}%) translateY(-6%) rotate(${dir * 24}deg)`;
   el.style.opacity = '0';
   el.style.pointerEvents = 'none';
   REVEAL_I++;
   restack();
-  if (REVEAL_I >= total) setTimeout(showSummary, 380);
+  if (REVEAL_I >= total) { setTimeout(showSummary, 380); return; }
+  // 새로 맨 위에 온 앞면 카드의 작은 연출
+  const nt = topStk(), r = PACK_RES.cards[REVEAL_I], rar = CARD_MAP[r.id].rar;
+  if (!nt.classList.contains('flipped')) return;
+  if (REVEAL_I === total - 1 && rar === 'R') setTimeout(() => { if (topStk() === nt) finaleRare(nt, r); }, 260);
+  else if (rar === 'E' || rar === 'L') setTimeout(() => { if (topStk() === nt) burst(nt, rar === 'L' ? '#FFC93D' : '#A774FF', 14); }, 300);
+  else if (r.shiny) setTimeout(() => { if (topStk() === nt) { burst(nt, '#5FE3F0', 16); popLabel('반짝이!', 'S'); } }, 300);
 }
 
-// ---------- 마지막 카드 피날레: 화면이 어두워지고, 카드가 점점 세게 떨리며 빛나다가 터지면서 공개 ----------
+// ---------- 마지막 카드 피날레 (등급마다 무게가 다르게) ----------
+// 희귀: 앞면 그대로 짧게 반짝 · 영웅: 어두워짐 → 떨림·빛 → 폭발 · 전설: 더 길고 무겁게, 정적의 순간 뒤 대폭발
 function finaleColor(rar) { return rar === 'L' ? '#FFB300' : rar === 'C' ? '#8E9BB5' : RARITY[rar].color; }
+const FINALE_MS = { E: 1600, L: 2900 };
+
+function finaleRare(el, r) {
+  const col = RARITY.R.color;
+  const card = el.querySelector('.stk-front .card');
+  el.classList.add('fin-pop');
+  el.style.setProperty('--fc', col);
+  vibrate(14);
+  setTimeout(() => {
+    if (!el.isConnected) return;
+    burst(card, col, 16);
+    burst(card, '#FFFFFF', 8);
+    shockAt(card, col, [0], 'sm');
+    if (r.shiny) { burst(card, '#5FE3F0', 14); popLabel('반짝이!', 'S'); }
+  }, 280);
+  setTimeout(() => el.classList.remove('fin-pop'), 720);
+}
+
+function shockAt(target, col, delays, size = '') {
+  const ov = $('#overlay');
+  const rect = target.getBoundingClientRect(), o = ov.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2 - o.left, cy = rect.top + rect.height / 2 - o.top;
+  const nodes = delays.map(d => {
+    const s = document.createElement('div');
+    s.className = 'shock ' + size;
+    s.style.cssText = `left:${cx}px;top:${cy}px;--fc:${col};animation-delay:${d}ms`;
+    ov.appendChild(s);
+    return s;
+  });
+  setTimeout(() => nodes.forEach(n => n.remove()), 1600 + Math.max(...delays));
+  return { cx, cy };
+}
 
 function finaleReveal(el, i) {
   const r = PACK_RES.cards[i], rar = CARD_MAP[r.id].rar;
-  const dur = rar === 'L' ? 1900 : rar === 'E' ? 1600 : 1300;
+  const tier = rar === 'L' ? 'L' : 'E';
+  const dur = FINALE_MS[tier];
   const col = finaleColor(rar);
   const ov = $('#overlay'), stack = $('#stack');
-  el.classList.add('charging', 'finale');
+  el.classList.add('charging', 'finale', 'fin-' + tier);
   el.style.setProperty('--fc', col);
   el.style.setProperty('--fdur', dur + 'ms');
   el.insertAdjacentHTML('afterbegin', '<div class="charge-rings"><i></i><i></i><i></i></div>');
+  if (tier === 'L') {
+    el.querySelector('.stk-back').insertAdjacentHTML('beforeend', `<svg class="fin-cracks" viewBox="0 0 100 140" preserveAspectRatio="none"><path pathLength="100" d="M50 70L38 52L42 34L30 14M50 70L66 56L62 38L76 20M50 70L34 82L22 80L8 96M50 70L64 88L80 90L92 112M50 70L48 96L56 116L50 138M42 34L54 26M66 56L82 60M34 82L30 100M64 88L60 104"/></svg>`);
+    stack.insertAdjacentHTML('afterbegin', `<div class="fin-beams">${[0, 1, 2, 3, 4, 5].map(k => `<i style="--k:${k}"></i>`).join('')}</div>`);
+    stack.classList.add('rumble');
+  }
+  stack.style.setProperty('--ray', col);
+  stack.dataset.rar = rar;
   const dim = document.createElement('div');
-  dim.className = 'finale-dim';
+  dim.className = 'finale-dim' + (tier === 'L' ? ' heavy' : '');
   dim.style.setProperty('--fdur', dur + 'ms');
   ov.insertBefore(dim, stack);
   stack.classList.add('finale-on');
   const tip = $('#stgTip');
-  if (tip) tip.innerHTML = '<span class="finale-tip dt">마지막 카드!</span>';
-  vibrate([12, 160, 16, 120, 22, 80, 30, 50, 40, 30, 60]);
+  if (tip) tip.innerHTML = `<span class="finale-tip dt${tier === 'L' ? ' L' : ''}">${tier === 'L' ? '엄청난 기운이 느껴진다…!' : '마지막 카드!'}</span>`;
+  vibrate(tier === 'L'
+    ? [20, 260, 24, 220, 30, 180, 36, 140, 44, 100, 56, 70, 70, 50, 90]
+    : [12, 160, 16, 120, 22, 80, 30, 50, 40, 30, 60]);
 
   setTimeout(() => {
-    const ringEl = el.querySelector('.charge-rings');
-    if (ringEl) ringEl.remove();
-    stack.classList.remove('finale-on');
-    dim.classList.add('out');
-    setTimeout(() => dim.remove(), 700);
+    el.querySelectorAll('.charge-rings, .fin-cracks').forEach(n => n.remove());
+    stack.querySelectorAll('.fin-beams').forEach(n => n.remove());
+    stack.classList.remove('finale-on', 'rumble');
+    if (tier === 'L') setTimeout(() => dim.classList.add('out-slow'), 900);
+    else dim.classList.add('out');
+    setTimeout(() => dim.remove(), tier === 'L' ? 2400 : 700);
     if (!el.isConnected || REVEAL_I !== i) return;
-    el.classList.remove('charging', 'finale');
+    el.classList.remove('charging', 'finale', 'fin-' + tier);
     // 섬광에 가려진 순간 바로 앞면으로 (회전 없이 '펑' 하고 드러나게)
     const inner = el.querySelector('.stk-in');
     inner.style.transition = 'none';
-    revealStk(el, i);
+    revealStk(el, i, true);
     void inner.offsetWidth;
     inner.style.transition = '';
-    finaleBlast(el, col, rar);
+    finaleBlast(el, col, tier, r);
   }, dur);
 }
 
-function finaleBlast(el, col, rar) {
-  const ov = $('#overlay');
-  const rect = el.getBoundingClientRect(), o = ov.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2 - o.left, cy = rect.top + rect.height / 2 - o.top;
-  const fx = [];
+function finaleBlast(el, col, tier, r) {
+  const ov = $('#overlay'), stack = $('#stack');
+  const big = tier === 'L';
+  const { cx, cy } = shockAt(el, col, big ? [0, 110, 240, 400] : [0, 140, 300], big ? 'big' : '');
   const flash = document.createElement('div');
-  flash.className = 'finale-flash';
+  flash.className = 'finale-flash' + (big ? ' big' : '');
   flash.style.setProperty('--fc', col);
   flash.style.setProperty('--cx', cx + 'px');
   flash.style.setProperty('--cy', cy + 'px');
-  fx.push(flash);
-  [0, 140, 300].forEach(d => {
-    const s = document.createElement('div');
-    s.className = 'shock';
-    s.style.cssText = `left:${cx}px;top:${cy}px;--fc:${col};animation-delay:${d}ms`;
-    fx.push(s);
-  });
-  fx.forEach(n => ov.appendChild(n));
-  burst(el, col, rar === 'L' ? 56 : 40);
-  burst(el, '#FFFFFF', 24);
-  if (rar === 'L') burst(el, '#FF7A3D', 24);
-  const stack = $('#stack');
-  el.classList.add('blast');
-  if (stack) stack.classList.add('shake');
-  vibrate(rar === 'L' ? [60, 30, 90] : 45);
-  setTimeout(() => { el.classList.remove('blast'); if (stack) stack.classList.remove('shake'); }, 700);
-  setTimeout(() => fx.forEach(n => n.remove()), 1300);
+  ov.appendChild(flash);
+  const fx = [flash];
+  burst(el, col, big ? 70 : 40);
+  burst(el, '#FFFFFF', big ? 32 : 24);
+  if (big) {
+    flashScreen();
+    burst(el, '#FF8A3D', 26);
+    setTimeout(() => { if (el.isConnected) burst(el, '#FFE07A', 40); }, 320);
+    // 남는 여운: 금빛 후광 + 쏟아지는 금가루
+    const glow = document.createElement('div');
+    glow.className = 'afterglow';
+    glow.style.cssText = `left:${cx}px;top:${cy}px`;
+    stack.insertBefore(glow, stack.firstChild.nextSibling);
+    fx.push(glow);
+    const H = ov.clientHeight;
+    for (let k = 0; k < 40; k++) {
+      const c = document.createElement('i');
+      c.className = 'confetti';
+      c.style.cssText = `left:${(Math.random() * 100).toFixed(1)}%;--t:${(1.6 + Math.random() * 1.4).toFixed(2)}s;--dl:${(Math.random() * 0.6).toFixed(2)}s;--dx:${Math.round(Math.random() * 80 - 40)}px;--fy:${H + 30}px;--rot:${Math.round(Math.random() * 720 - 360)}deg`;
+      ov.appendChild(c);
+      fx.push(c);
+    }
+  }
+  el.classList.add('blast', big ? 'blast-L' : 'blast-E');
+  if (stack) stack.classList.add(big ? 'shake-L' : 'shake');
+  vibrate(big ? [90, 40, 140, 60, 200] : 45);
+  setTimeout(() => { el.classList.remove('blast', 'blast-L', 'blast-E'); if (stack) stack.classList.remove('shake', 'shake-L'); }, big ? 1050 : 700);
+  setTimeout(() => fx.forEach(n => n.remove()), big ? 3600 : 1300);
 }
 
-function revealStk(el, i) {
+function revealStk(el, i, fromFinale = false) {
   el.classList.add('flipped');
   el.classList.remove('down');
   const r = PACK_RES.cards[i], c = CARD_MAP[r.id];
   restack();
   setTimeout(() => {
-    if (c.rar === 'L') { flashScreen(); burst(el, '#FFC93D', 38); vibrate([20, 40, 70]); popLabel('전설!', 'L'); }
-    else if (c.rar === 'E') { burst(el, '#A774FF', 24); vibrate(28); popLabel('영웅!', 'E'); }
+    if (c.rar === 'L') { if (!fromFinale) { flashScreen(); burst(el, '#FFC93D', 38); } vibrate([20, 40, 70]); popLabel('전설!', fromFinale ? 'L big' : 'L', fromFinale ? 2400 : 1500); }
+    else if (c.rar === 'E') { if (!fromFinale) burst(el, '#A774FF', 24); vibrate(28); popLabel('영웅!', 'E'); }
     else if (c.rar === 'R') { burst(el, '#5E9BFF', 14); }
     if (r.shiny) { burst(el, '#5FE3F0', 18); if (c.rar !== 'L' && c.rar !== 'E') popLabel('반짝이!', 'S'); }
   }, 300);
