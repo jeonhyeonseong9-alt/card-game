@@ -48,3 +48,6 @@ DESIGN.md       게임 기획서 (레퍼런스 분석, UI/UX 설계 포함)
 ```
 
 자세한 설계 의도는 [DESIGN.md](DESIGN.md)를 참고하세요.
+
+## Godot 버전
+같은 게임을 Godot 4.8로 옮긴 프로젝트가 [`godot/`](godot/) 폴더에 있습니다. 실행 방법은 [godot/README.md](godot/README.md)를 참고하세요.
