@@ -314,13 +314,18 @@ function finishBattle(surrendered = false) {
   const sub = surrendered ? '항복했어요' : `지역 ${w} : ${l}${w === l ? ` · 총 파워 ${t0} : ${t1}` : ''}`;
   const show = () => showModal(`
     <div class="result ${result}">
-      <div class="res-title">${title}</div>
+      <div class="res-rays"></div>
+      <div class="ribbon big ${result === 'win' ? 'gold' : result === 'draw' ? 'blue' : 'gray'}"><div class="res-title dt">${title}</div></div>
       <div class="res-sub">${sub}</div>
-      <div class="res-rw"><span>${ICON.coin}+${R.gold}</span><span class="xp">XP +${R.xp}</span></div>
-      ${ups ? `<div class="res-lv">레벨 업! Lv.${S.level} · 팩 ${ups}개 획득</div>` : ''}
+      <div class="res-rw">
+        <span class="rw-tile">${ICON.coin}<b class="dt">+${R.gold}</b><small>골드</small></span>
+        <span class="rw-tile xp"><i class="xp-ic dt">XP</i><b class="dt">+${R.xp}</b><small>경험치</small></span>
+        ${ups ? `<span class="rw-tile lv">${ICON.ticket}<b class="dt">+${ups}</b><small>레벨 업 팩</small></span>` : ''}
+      </div>
+      ${ups ? `<div class="res-lv dt">레벨 업! Lv.${S.level}</div>` : ''}
       <div class="dlg-btns">
-        <button class="btn" onclick="closeModal();exitBattle()">나가기</button>
-        <button class="btn cta" onclick="closeModal();startBattle()">다시 대전</button>
+        <button class="btn" onclick="closeModal();exitBattle()"><span class="dt">나가기</span></button>
+        <button class="btn cta" onclick="closeModal();startBattle()"><span class="dt">다시 대전</span></button>
       </div>
     </div>`, false);
   if (surrendered) show(); else setTimeout(show, 600);
@@ -402,16 +407,16 @@ function renderBattle() {
       <div class="b-head">
         <div class="opp-av">${B.ai.els.map(e => elIcon(e)).join('')}</div>
         <div class="opp-info"><b>${B.ai.name}</b><span>손패 ${B.hands[1].length} · 덱 ${B.decks[1].length}</span></div>
-        <div class="turn-pill${B.turn === MAX_TURN ? ' last' : ''}">턴 <b>${B.turn}</b>/${MAX_TURN}</div>
+        <div class="turn-pill${B.turn === MAX_TURN ? ' last' : ''}"><span class="dt">턴 ${B.turn}/${MAX_TURN}</span></div>
         <button class="ic-btn" onclick="surrender()" aria-label="항복">${ICON.flag}</button>
       </div>
       <div class="b-msg">${B.msg}</div>
       <div class="lanes">${lanesHTML}</div>
       <div class="b-bottom">
         <div class="b-ctrl">
-          <div class="energy"><b>${B.energy[0]}</b><small>에너지</small></div>
+          <div class="energy"><b class="dt">${B.energy[0]}</b><small>에너지</small></div>
           <div class="sel-info">${info}</div>
-          <button class="btn cta end" ${B.busy || B.over ? 'disabled' : ''} onclick="endTurn()">${B.busy ? '공개 중' : B.turn === MAX_TURN ? '최종 공개' : '턴 종료'}</button>
+          <button class="btn cta end" ${B.busy || B.over ? 'disabled' : ''} onclick="endTurn()"><span class="dt">${B.busy ? '공개 중' : B.turn === MAX_TURN ? '최종 공개' : '턴 종료'}</span></button>
         </div>
         <div class="hand" style="--cw:${cw}px">${handHTML || '<div class="hand-empty">손패가 없어요</div>'}</div>
         <div class="b-foot">내 덱 ${B.decks[0].length}장 남음</div>
@@ -427,10 +432,14 @@ function battleLobbyHTML() {
   const stars = '★'.repeat(ai.tier + 1) + '☆'.repeat(3 - Math.min(3, ai.tier + 1));
   return `
     <div class="page lobby">
-      <div class="page-h"><h1>대전</h1><span class="rec">${S.stats.wins}승 ${S.stats.losses}패 ${S.stats.draws}무</span></div>
+      <div class="page-h"><h1 class="dt">대전</h1><span class="rec">${S.stats.wins}승 ${S.stats.losses}패 ${S.stats.draws}무</span></div>
+      <div class="mode-card">
+        <div class="mode-banner"><b class="dt">3지역 점령전</b><span>6턴 · 3곳 중 2곳을 이기면 승리</span></div>
+        <div class="mode-locs">${['🌋', '🌊', '🌿', '⛈️'].map(i => `<span>${i}</span>`).join('')}</div>
+      </div>
       <div class="vs-card">
         <div class="vs-side"><div class="av me">${ICON.user}</div><b>나</b><span>Lv.${S.level}</span></div>
-        <div class="vs-mid">VS</div>
+        <div class="vs-mid dt">VS</div>
         <div class="vs-side"><div class="av">${ai.els.map(e => elIcon(e)).join('')}</div><b>${ai.name}</b><span class="stars">${stars}</span></div>
       </div>
       <div class="how">
@@ -442,7 +451,7 @@ function battleLobbyHTML() {
         <div class="box-h"><b>내 덱</b><span class="${deckOk ? 'ok' : 'warn'}">${S.deck.length}/${DECK_SIZE}</span><button class="link-btn" onclick="go('deck')">편집${ICON.chev}</button></div>
         <div class="md-cards">${sorted.map(id => cardHTML(id, { size: 'xs', shiny: hasShiny(id) })).join('')}</div>
       </div>
-      <button class="btn cta xl wide" ${deckOk ? '' : 'disabled'} onclick="startBattle()">대전 시작</button>
+      <button class="btn cta xl wide" ${deckOk ? '' : 'disabled'} onclick="startBattle()"><span class="dt">대전 시작</span></button>
       <p class="fine">승리 ${ICON.coin}30 · 패배 ${ICON.coin}10 · 같은 속성 3장이 한 지역에 모이면 공명 +3</p>
     </div>`;
 }

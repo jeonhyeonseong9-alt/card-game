@@ -21,12 +21,12 @@ function consumePack() {
   return false;
 }
 
-function buyPack() {
-  if (S.gold < PACK_PRICE) { toast('골드가 부족해요 · 대전과 미션으로 모을 수 있어요'); return; }
-  S.gold -= PACK_PRICE;
-  S.tickets++;
+function buyPack(n = 1) {
+  if (S.gold < PACK_PRICE * n) { toast('골드가 부족해요 · 대전과 미션으로 모을 수 있어요'); return; }
+  S.gold -= PACK_PRICE * n;
+  S.tickets += n;
   save();
-  toast('팩 1개를 구매했어요');
+  toast(`팩 ${n}개를 구매했어요`);
   rerender();
 }
 
@@ -196,7 +196,7 @@ function showStack() {
     </div>
     ${res.god ? '<div class="stg-banner god">갓팩! 전부 희귀 이상</div>'
       : res.pityHit ? `<div class="stg-banner">천장 발동 · ${RARITY[res.pityHit].name} 확정</div>` : ''}
-    <div class="stack" id="stack">${res.cards.map(stackItemHTML).join('')}</div>
+    <div class="stack" id="stack"><div class="rays"></div>${res.cards.map(stackItemHTML).join('')}</div>
     <div class="stg-tip" id="stgTip"></div>`;
   restack();
   attachStackGesture($('#stack'));
@@ -218,6 +218,13 @@ function restack() {
     d.className = i < REVEAL_I ? 'done' : i === REVEAL_I ? 'on' : '';
   });
   const tip = $('#stgTip'), top = topStk();
+  // 뒤의 회전 광선 색 = 맨 위 카드 등급 (엎어진 희귀 이상은 예고 색)
+  const stackEl = $('#stack');
+  if (stackEl && top) {
+    const r = PACK_RES.cards[REVEAL_I], rar = CARD_MAP[r.id].rar;
+    stackEl.style.setProperty('--ray', RARITY[rar].color);
+    stackEl.dataset.rar = rar;
+  }
   if (tip) {
     tip.innerHTML = !top ? '' : !top.classList.contains('flipped') ? '빛나는 카드! 탭해서 뒤집어 보세요'
       : IS_TOUCH ? '탭하거나 옆으로 넘기기 · <b>길게 누른 채 움직이면 3D</b>'
@@ -264,7 +271,15 @@ function stackAdvance(dir) {
   const total = PACK_RES.cards.length;
   if (REVEAL_I >= total) return;
   const el = topStk();
-  if (!el.classList.contains('flipped')) { revealStk(el, REVEAL_I); return; }
+  if (!el.classList.contains('flipped')) {
+    // 뒤집기 전 '차징': 카드가 떨리며 빛이 커진 뒤 공개 (기대감 연출)
+    if (el.classList.contains('charging')) return;
+    el.classList.add('charging');
+    vibrate(10);
+    const i = REVEAL_I;
+    setTimeout(() => { el.classList.remove('charging'); if (el.isConnected && REVEAL_I === i) revealStk(el, i); }, 420);
+    return;
+  }
   el.style.transition = 'transform .42s cubic-bezier(.45,.05,.55,.95), opacity .42s';
   el.style.transform = `translateX(${dir * 135}%) translateY(-6%) rotate(${dir * 24}deg)`;
   el.style.opacity = '0';
@@ -299,7 +314,7 @@ function showSummary() {
   ov.innerHTML = `
     <div class="sum">
       <div class="sum-head">
-        <h2>획득한 카드</h2>
+        <div class="ribbon gold big"><h2 class="dt">획득한 카드</h2></div>
         <p>신규 <b>${newCnt}</b>장 · 최고 등급 <b style="color:${RARITY[best.rar].color}">${RARITY[best.rar].name}</b>${dust ? ` · 가루 <b>+${dust}</b>` : ''}</p>
       </div>
       <div class="sum-grid">
@@ -312,8 +327,8 @@ function showSummary() {
       <div class="sum-tip">${ICON.rotate}${IS_TOUCH ? '카드를 길게 누른 채 움직이면 3D로 볼 수 있어요' : '카드를 우클릭한 채 움직이면 3D로 볼 수 있어요'}</div>
       <div class="sum-pity">${pityText()}</div>
       <div class="sum-actions">
-        <button class="btn" onclick="closeOverlay()">확인</button>
-        ${canOpenPack() ? `<button class="btn cta" onclick="openAnother()">한 팩 더 <span class="cnt">${packCount()}</span></button>` : ''}
+        <button class="btn" onclick="closeOverlay()"><span class="dt">확인</span></button>
+        ${canOpenPack() ? `<button class="btn cta" onclick="openAnother()"><span class="dt">한 팩 더</span><span class="cnt dt">${packCount()}</span></button>` : ''}
       </div>
     </div>`;
 }
@@ -335,7 +350,7 @@ function showRates() {
   const keys = ['C', 'U', 'R', 'E', 'L'];
   const row = (name, w) => `<tr><th>${name}</th>${keys.map(k => `<td>${w[k] ? pct(w[k]) : '–'}</td>`).join('')}</tr>`;
   openSheet(`
-    <h2 class="sh-title">확률 정보</h2>
+    <h2 class="sh-title dt">확률 정보</h2>
     <table class="rates">
       <tr><th></th>${keys.map(k => `<th><i class="rdot" style="--rc:${RARITY[k].color}"></i>${RARITY[k].name}</th>`).join('')}</tr>
       ${row('1~3번째', PACK_RATES.slot123)}

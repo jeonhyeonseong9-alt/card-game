@@ -19,6 +19,9 @@ const ICON = {
   user: line('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'),
   chev: line('<path d="M9 6l6 6-6 6"/>'),
   bolt: line('<path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12z"/>'),
+  plus: line('<path d="M12 5v14M5 12h14"/>'),
+  shop: line('<path d="M4.5 8.5h15l-1.3 12H5.8z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/>'),
+  gift: line('<rect x="3.5" y="8" width="17" height="4" rx="1"/><path d="M5 12v8.5h14V12M12 8v12.5"/><path d="M12 8c-1.5-3-5-3.5-5-1.2C7 8 9.5 8 12 8zM12 8c1.5-3 5-3.5 5-1.2C17 8 14.5 8 12 8z"/>'),
   coin: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#FFC93D"/><circle cx="12" cy="12" r="7" fill="#FFD964" stroke="#E3A200" stroke-width="1.5"/><path d="M12 8.3l1.1 2.3 2.5.3-1.8 1.7.5 2.5L12 13.9l-2.3 1.2.5-2.5-1.8-1.7 2.5-.3z" fill="#E3A200"/></svg>',
   dust: '<svg viewBox="0 0 24 24"><path d="M12 2.5l6.5 7L12 21.5 5.5 9.5z" fill="#B48CFF"/><path d="M5.5 9.5h13L12 21.5z" fill="#8F5CF5"/><path d="M12 2.5l-2.6 7h5.2z" fill="#DCC8FF"/></svg>',
   ticket: '<svg viewBox="0 0 24 24"><path d="M6 2.8l1.5 1L9 2.8l1.5 1L12 2.8l1.5 1L15 2.8l1.5 1L18 2.8v18.4H6z" fill="#6E56FF"/><path d="M6 6.3h12" stroke="#fff" stroke-opacity=".55" stroke-dasharray="1.6 1.4"/><circle cx="12" cy="13.2" r="3.4" fill="#FFD964"/></svg>',
@@ -86,7 +89,7 @@ function showModal(html, dismissible = true) {
 function closeModal() { const m = $('#modal'); m.className = 'modal hidden'; m.innerHTML = ''; }
 
 function askConfirm(title, text, okLabel, onOk, danger = false) {
-  showModal(`<div class="dlg"><h3>${title}</h3><p>${text}</p>
+  showModal(`<div class="dlg"><h3 class="dt">${title}</h3><p>${text}</p>
     <div class="dlg-btns"><button class="btn" onclick="closeModal()">취소</button>
     <button class="btn ${danger ? 'red' : 'blue'}" id="dlgOk">${okLabel}</button></div></div>`);
   $('#dlgOk').onclick = () => { closeModal(); onOk(); };
@@ -94,7 +97,8 @@ function askConfirm(title, text, okLabel, onOk, danger = false) {
 
 function openSheet(html) {
   const w = $('#sheet');
-  w.innerHTML = `<div class="sheet-bg" onclick="closeSheet()"></div><div class="sheet"><div class="sheet-handle"></div>${html}</div>`;
+  w.innerHTML = `<div class="sheet-bg" onclick="closeSheet()"></div><div class="sheet"><div class="sheet-handle"></div>
+    <button class="ic-btn sm sheet-x" onclick="closeSheet()" aria-label="닫기">${ICON.close}</button>${html}</div>`;
   w.className = 'sheet-wrap';
 }
 function closeSheet() { const w = $('#sheet'); w.className = 'sheet-wrap hidden'; w.innerHTML = ''; }
@@ -165,9 +169,17 @@ function popLabel(text, kind) {
   if (!host) return;
   const d = document.createElement('div');
   d.className = 'pop-label ' + kind;
-  d.textContent = text;
+  d.innerHTML = `<span>${text}</span>`;
   host.appendChild(d);
   setTimeout(() => d.remove(), 1500);
+}
+
+function fmtNum(n) { return Number(n).toLocaleString('ko-KR'); }
+
+// 작은 팩 그림 (상점·보상 타일용)
+function miniPackHTML(n = 1) {
+  const k = Math.min(3, n);
+  return `<span class="mini-pk">${Array.from({ length: k }, (_, i) => `<i style="--i:${i - (k - 1) / 2}"></i>`).join('')}</span>`;
 }
 
 function fmtTime(ms) {

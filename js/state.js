@@ -4,6 +4,8 @@ const SAVE_KEY = 'elemental-packs-save-v1';
 const FREE_INTERVAL = 2 * 60 * 60 * 1000; // 무료 팩 충전 2시간
 const FREE_CAP = 2;                        // 최대 2개까지 쌓임
 const PACK_PRICE = 100;
+// 테스트용: 게임을 열 때마다 골드를 이 값까지 채워 준다. 정식 버전에서는 0으로 바꾸면 꺼진다.
+const TEST_GOLD = 50000;
 const DECK_SIZE = 12;
 const STARTER = ['f01', 'f01', 'f03', 'f03', 'f05', 'f05', 'g02', 'g02', 'g03', 'g03', 'g05', 'g05'];
 
@@ -38,7 +40,7 @@ function newState() {
   const coll = {};
   STARTER.forEach(id => { coll[id] = coll[id] || { n: 0, s: false }; coll[id].n++; });
   return {
-    v: 1, gold: 150, dust: 0, tickets: 3,
+    v: 1, gold: TEST_GOLD || 150, dust: 0, tickets: 3,
     freeCharge: 1, freeTs: Date.now(),
     coll, deck: [...STARTER],
     level: 1, xp: 0,
@@ -58,6 +60,7 @@ function loadState() {
   } catch (e) {
     S = newState();
   }
+  if (TEST_GOLD && S.gold < TEST_GOLD) { S.gold = TEST_GOLD; save(); }
   tickFree();
   checkDaily();
 }

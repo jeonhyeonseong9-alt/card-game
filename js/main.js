@@ -37,13 +37,17 @@ function renderHeader() { renderStatus(); renderTabbar(); }
 function renderStatus() {
   const need = xpNeed(S.level);
   $('#status').innerHTML = `
-    <button class="lv-ring" style="--p:${Math.round((S.xp / need) * 100)}%" onclick="go('missions')" aria-label="레벨">
-      <span class="lv-in"><small>Lv</small>${S.level}</span>
+    <button class="player" onclick="go('missions')" aria-label="레벨">
+      <span class="lv-shield"><b class="dt">${S.level}</b></span>
+      <span class="pl-main">
+        <span class="pl-name">컬렉터</span>
+        <span class="xp-bar"><i style="width:${Math.round((S.xp / need) * 100)}%"></i><em>${S.xp}/${need}</em></span>
+      </span>
     </button>
     <div class="pills">
-      <div class="pill" title="골드">${ICON.coin}<b>${S.gold}</b></div>
-      <div class="pill" title="가루 · 카드 제작에 사용">${ICON.dust}<b>${S.dust}</b></div>
-      <div class="pill" title="열 수 있는 팩">${ICON.ticket}<b>${packCount()}</b></div>
+      <button class="pill" title="골드 · 팩 구매" onclick="showShop()">${ICON.coin}<b class="dt">${fmtNum(S.gold)}</b><i class="pill-plus">${ICON.plus}</i></button>
+      <div class="pill" title="가루 · 카드 제작에 사용">${ICON.dust}<b class="dt">${fmtNum(S.dust)}</b></div>
+      <div class="pill" title="열 수 있는 팩">${ICON.ticket}<b class="dt">${packCount()}</b></div>
     </div>`;
 }
 
@@ -66,7 +70,7 @@ function renderTabbar() {
   $('#tabbar').innerHTML = TABS.map(([id, label, icon]) => `
     <button class="tab${id === 'home' ? ' center' : ''}${CURRENT === id ? ' active' : ''}" onclick="go('${id}')">
       <span class="tab-ic">${ICON[icon]}${dots[id] ? '<i class="tab-dot"></i>' : ''}${id === 'home' && n ? `<i class="tab-count">${n}</i>` : ''}</span>
-      <span class="tab-lb">${label}</span>
+      <span class="tab-lb dt">${label}</span>
     </button>`).join('');
 }
 
@@ -78,8 +82,18 @@ function renderHome() {
   const first = S.stats.opened === 0;
   $('#app').innerHTML = `
     <div class="home">
-      <div class="set-line"><span class="set-chip">1탄</span><b>원소의 각성</b>
-        <button class="ic-btn sm" onclick="showRates()" aria-label="확률 정보">${ICON.info}</button></div>
+      <div class="home-top">
+        <div class="side">
+          <button class="side-btn s-shop" onclick="showShop()">${ICON.shop}<span class="dt">상점</span></button>
+          <button class="side-btn" onclick="showRates()">${ICON.info}<span class="dt">확률</span></button>
+        </div>
+        <div class="set-ribbon"><span class="sr-no dt">1탄</span><b class="dt">원소의 각성</b></div>
+        <div class="side">
+          <div class="side-btn free${full ? ' full' : ''}">${ICON.gift}<span class="dt">무료 ${S.freeCharge}/${FREE_CAP}</span>
+            <em id="freeTimer">${full ? '가득' : fmtTime(freeRemainMs())}</em>
+            <i class="side-gauge"><b id="freeBar" style="width:${gauge}%"></b></i></div>
+        </div>
+      </div>
 
       <div class="pk-wrap${n ? '' : ' empty'}">
         <div class="pk-glow"></div>
@@ -96,23 +110,18 @@ function renderHome() {
         : '무료 팩이 충전되면 다시 열 수 있어요'}</div>
 
       <div class="home-cta">
-        ${n ? `<button class="btn cta xl wide" onclick="autoCutHome()">팩 열기<span class="cnt">${n}</span></button>`
-          : `<button class="btn cta xl wide" ${S.gold >= PACK_PRICE ? '' : 'disabled'} onclick="buyPack()">${ICON.coin}${PACK_PRICE} 팩 구매</button>`}
+        ${n ? `<button class="btn cta xl wide" onclick="autoCutHome()"><span class="dt">팩 열기</span><span class="cnt dt">${n}</span></button>`
+          : `<button class="btn cta xl wide" ${S.gold >= PACK_PRICE ? '' : 'disabled'} onclick="buyPack()">${ICON.coin}<span class="dt">${PACK_PRICE} 팩 구매</span></button>`}
       </div>
 
-      <div class="free-card">
-        <div class="fc-ic">${ICON.hourglass}</div>
-        <div class="fc-main">
-          <div class="fc-row"><b>무료 팩</b><span id="freeTimer">${full ? '가득 참' : `다음 충전 ${fmtTime(freeRemainMs())}`}</span></div>
-          <div class="fc-bar"><i id="freeBar" style="width:${gauge}%"></i></div>
-        </div>
-        <div class="fc-cnt">${S.freeCharge}<small>/${FREE_CAP}</small></div>
+      <div class="buy-row">
+        <button class="btn sm green" ${S.gold >= PACK_PRICE ? '' : 'disabled'} onclick="buyPack(1)">${ICON.plus}<span class="dt">1팩</span><em>${ICON.coin}${PACK_PRICE}</em></button>
+        <button class="btn sm green" ${S.gold >= PACK_PRICE * 10 ? '' : 'disabled'} onclick="buyPack(10)">${ICON.plus}<span class="dt">10팩</span><em>${ICON.coin}${fmtNum(PACK_PRICE * 10)}</em></button>
       </div>
 
-      <div class="pity-chips">
-        <span class="chip-p e">영웅 확정까지 <b>${PACK_RATES.pityE - S.pity.e}</b></span>
-        <span class="chip-p l">전설 확정까지 <b>${PACK_RATES.pityL - S.pity.l}</b></span>
-        ${n ? `<button class="chip-p buy" onclick="buyPack()">${ICON.coin}${PACK_PRICE} 구매</button>` : ''}
+      <div class="pity">
+        <div class="pity-row e"><span class="dt">영웅 확정</span><i class="pbar"><b style="width:${(S.pity.e / PACK_RATES.pityE) * 100}%"></b><em class="dt">${PACK_RATES.pityE - S.pity.e}팩 남음</em></i></div>
+        <div class="pity-row l"><span class="dt">전설 확정</span><i class="pbar"><b style="width:${(S.pity.l / PACK_RATES.pityL) * 100}%"></b><em class="dt">${PACK_RATES.pityL - S.pity.l}팩 남음</em></i></div>
       </div>
     </div>`;
   attachCut($('#pkStack'), doCut, autoCutHome);
@@ -138,16 +147,36 @@ function renderCollection() {
       <b>${m.need}종</b><span>${got ? '받음' : can ? '받기!' : `팩 ${m.tickets}개`}</span></button>`;
   }).join('');
 
+  // 등급별 섹션 (전설 → 일반)
+  const order = ['L', 'E', 'R', 'U', 'C'];
+  const cell = c => {
+    const n = owned(c.id);
+    return `<div class="gi" onclick="inspectCard('${c.id}')">
+      ${cardHTML(c.id, { size: 'md', shiny: hasShiny(c.id), locked: n === 0, badge: SHOW_NEW.has(c.id) ? 'NEW' : '' })}
+      <div class="gi-sub${n ? '' : ' off'}">${n ? `${n} / ${playset(c.id)}${hasShiny(c.id) ? ' · 반짝이' : ''}` : '미보유'}</div>
+    </div>`;
+  };
+  const sections = order.map(k => {
+    const items = list.filter(c => c.rar === k);
+    if (!items.length) return '';
+    const all = CARDS.filter(c => c.rar === k && (CF.el === 'all' || c.el === CF.el));
+    const have = all.filter(c => owned(c.id)).length;
+    return `<section class="rar-sec">
+      <div class="rar-head" style="--rc:${RARITY[k].color}"><span class="dt">${RARITY[k].name}</span><em class="dt">${have}/${all.length}</em></div>
+      <div class="grid3">${items.map(cell).join('')}</div>
+    </section>`;
+  }).join('');
+
   $('#app').innerHTML = `
     <div class="page">
-      <div class="page-h"><h1>도감</h1></div>
-      <div class="box">
+      <div class="page-h"><h1 class="dt">도감</h1></div>
+      <div class="box ct-box">
         <div class="ct-row">
-          <div class="ct-big">${uniq}<small> / ${CARDS.length}</small></div>
+          <div class="ct-big dt">${uniq}<small> / ${CARDS.length}</small></div>
           <div class="ct-els">${Object.keys(ELEMENTS).map(e =>
             `<span>${elIcon(e)}${CARDS.filter(c => c.el === e && owned(c.id)).length}</span>`).join('')}</div>
         </div>
-        <div class="bar"><i style="width:${(uniq / CARDS.length) * 100}%"></i></div>
+        <i class="pbar big"><b style="width:${(uniq / CARDS.length) * 100}%"></b><em class="dt">${Math.round((uniq / CARDS.length) * 100)}%</em></i>
         <div class="ms-row">${ms}</div>
       </div>
       <div class="seg">${elSeg(CF.el, 'setCollEl')}</div>
@@ -159,15 +188,7 @@ function renderCollection() {
           `<button class="chip${CF.own === v ? ' on' : ''}" onclick="setCF('own','${v}')">${l}</button>`).join('')}
       </div>
       <div class="tip-line">${ICON.rotate}${IS_TOUCH ? '카드를 길게 누른 채 움직이면 3D로 볼 수 있어요' : '카드를 우클릭한 채 마우스를 움직이면 3D로 볼 수 있어요'}</div>
-      <div class="grid3">
-        ${list.map(c => {
-          const n = owned(c.id);
-          return `<div class="gi" onclick="inspectCard('${c.id}')">
-            ${cardHTML(c.id, { size: 'md', shiny: hasShiny(c.id), locked: n === 0, badge: SHOW_NEW.has(c.id) ? 'NEW' : '' })}
-            <div class="gi-sub${n ? '' : ' off'}">${n ? `${n} / ${playset(c.id)}${hasShiny(c.id) ? ' · 반짝이' : ''}` : '미보유'}</div>
-          </div>`;
-        }).join('') || '<p class="empty-msg">조건에 맞는 카드가 없어요</p>'}
-      </div>
+      ${sections || '<p class="empty-msg">조건에 맞는 카드가 없어요</p>'}
     </div>`;
 }
 
@@ -226,7 +247,7 @@ function renderDeck() {
 
   $('#app').innerHTML = `
     <div class="page">
-      <div class="page-h"><h1>덱</h1><span class="deck-n${full ? ' ok' : ''}">${S.deck.length}/${DECK_SIZE}</span>
+      <div class="page-h"><h1 class="dt">덱</h1><span class="deck-n dt${full ? ' ok' : ''}">${S.deck.length}/${DECK_SIZE}</span>
         <div class="ph-right">
           <button class="btn sm" onclick="clearDeck()">비우기</button>
           <button class="btn sm blue" onclick="autoDeck()">자동 구성</button>
@@ -252,7 +273,7 @@ function renderDeck() {
           </div>`;
         }).join('') || '<p class="empty-msg">보유한 카드가 없어요</p>'}
       </div>
-      ${full ? `<div class="sticky-cta"><button class="btn cta xl wide" onclick="go('battle')">이 덱으로 대전</button></div>` : ''}
+      ${full ? `<div class="sticky-cta"><button class="btn cta xl wide" onclick="go('battle')"><span class="dt">이 덱으로 대전</span></button></div>` : ''}
     </div>`;
 }
 
@@ -312,7 +333,24 @@ function autoDeck() {
 
 // ---------- 미션 ----------
 function rewardLabel(r) {
-  return r.gold ? `${ICON.coin}${r.gold}` : r.tickets ? `${ICON.ticket}${r.tickets}` : '';
+  return r.gold ? `${ICON.coin}<span class="dt">${r.gold}</span>` : r.tickets ? `${ICON.ticket}<span class="dt">${r.tickets}</span>` : '';
+}
+
+// ---------- 상점 ----------
+function showShop() {
+  const opts = [[1, ''], [10, '인기'], [50, '대량']];
+  openSheet(`
+    <h2 class="sh-title dt">상점</h2>
+    <p class="sh-sub">보유 ${ICON.coin}<b>${fmtNum(S.gold)}</b> · 팩 1개 ${PACK_PRICE}골드</p>
+    <div class="shop">
+      ${opts.map(([n, tag]) => `
+        <button class="shop-item" ${S.gold >= n * PACK_PRICE ? '' : 'disabled'} onclick="buyPack(${n});closeSheet()">
+          ${tag ? `<span class="si-tag dt">${tag}</span>` : ''}
+          <span class="si-art">${miniPackHTML(n)}</span>
+          <b class="dt">팩 ${n}개</b>
+          <span class="si-price">${ICON.coin}<span class="dt">${fmtNum(n * PACK_PRICE)}</span></span>
+        </button>`).join('')}
+    </div>`);
 }
 
 function renderMissions() {
@@ -321,35 +359,34 @@ function renderMissions() {
   const icons = { open: ICON.pack, win: ICON.swords, play: ICON.cards };
   $('#app').innerHTML = `
     <div class="page">
-      <div class="page-h"><h1>미션</h1></div>
+      <div class="page-h"><h1 class="dt">미션</h1></div>
       <div class="box lv-card">
-        <div class="lv-big"><small>Lv</small>${S.level}</div>
+        <div class="lv-shield big"><b class="dt">${S.level}</b></div>
         <div class="lv-main">
-          <div class="lv-row"><b>레벨 ${S.level + 1}까지</b><span>${S.xp} / ${need} XP</span></div>
-          <div class="bar"><i style="width:${(S.xp / need) * 100}%"></i></div>
-          <small>레벨이 오를 때마다 팩 1개를 받아요</small>
+          <div class="lv-row"><b>레벨 ${S.level + 1}까지</b><span>레벨 업마다 팩 1개</span></div>
+          <i class="pbar"><b style="width:${(S.xp / need) * 100}%"></b><em class="dt">${S.xp} / ${need} XP</em></i>
         </div>
       </div>
-      <div class="sec-h">일일 미션<small id="resetTimer">초기화까지 ${fmtTime(msToMidnight())}</small></div>
+      <div class="sec-h"><span class="ribbon blue"><b class="dt">일일 미션</b></span><small id="resetTimer">초기화까지 ${fmtTime(msToMidnight())}</small></div>
       ${MISSIONS.map(m => {
         const p = Math.min(m.goal, S.daily.prog[m.id] || 0);
         const done = p >= m.goal, claimed = !!S.daily.claimed[m.id];
-        return `<div class="mission${claimed ? ' claimed' : ''}">
-          <div class="ms-ic">${icons[m.id]}</div>
+        return `<div class="mission${claimed ? ' claimed' : done ? ' done' : ''}">
+          <div class="ms-ic m-${m.id}">${icons[m.id]}</div>
           <div class="ms-main">
-            <div class="ms-top"><b>${m.text}</b><span>${p}/${m.goal}</span></div>
-            <div class="bar"><i style="width:${(p / m.goal) * 100}%"></i></div>
+            <div class="ms-top"><b>${m.text}</b></div>
+            <i class="pbar"><b style="width:${(p / m.goal) * 100}%"></b><em class="dt">${p} / ${m.goal}</em></i>
           </div>
-          ${claimed ? '<span class="ms-done">완료</span>'
-            : `<button class="btn sm${done ? ' cta' : ''}" ${done ? '' : 'disabled'} onclick="claimMission('${m.id}')">${rewardLabel(m.reward)}</button>`}
+          ${claimed ? '<span class="ms-done dt">완료</span>'
+            : `<button class="btn sm reward${done ? ' cta' : ''}" ${done ? '' : 'disabled'} onclick="claimMission('${m.id}')">${rewardLabel(m.reward)}</button>`}
         </div>`;
       }).join('')}
-      <div class="sec-h">내 기록</div>
+      <div class="sec-h"><span class="ribbon"><b class="dt">내 기록</b></span></div>
       <div class="stats">
-        <div class="stat"><b>${S.stats.opened}</b><span>개봉한 팩</span></div>
-        <div class="stat"><b>${uniqueOwned()}</b><span>수집 종류</span></div>
-        <div class="stat"><b>${S.stats.wins}</b><span>승리</span></div>
-        <div class="stat"><b>${S.stats.losses}</b><span>패배</span></div>
+        <div class="stat"><b class="dt">${fmtNum(S.stats.opened)}</b><span>개봉한 팩</span></div>
+        <div class="stat"><b class="dt">${uniqueOwned()}</b><span>수집 종류</span></div>
+        <div class="stat"><b class="dt">${S.stats.wins}</b><span>승리</span></div>
+        <div class="stat"><b class="dt">${S.stats.losses}</b><span>패배</span></div>
       </div>
       <div class="center-row"><button class="link-btn danger" onclick="confirmReset()">데이터 초기화</button></div>
     </div>`;
@@ -394,7 +431,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     const ft = document.getElementById('freeTimer');
     if (ft && S.freeCharge < FREE_CAP) {
-      ft.textContent = `다음 충전 ${fmtTime(freeRemainMs())}`;
+      ft.textContent = fmtTime(freeRemainMs());
       const fb = document.getElementById('freeBar');
       if (fb) fb.style.width = ((1 - freeRemainMs() / FREE_INTERVAL) * 100) + '%';
     }
