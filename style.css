@@ -537,6 +537,86 @@ button.pill { cursor: pointer; padding-right: 3px; }
   80% { transform: scale(1.13) rotate(2deg); }
   100% { transform: scale(1.15); }
 }
+/* 마지막 카드 피날레: 어두워짐 → 떨림·빛이 점점 커짐 → 흰 섬광 · 충격파 · 파편 */
+.finale-dim {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 50% 46%, rgba(30, 34, 80, .45), rgba(10, 12, 34, .9) 70%);
+  animation: dimIn var(--fdur, 1.5s) ease-in forwards;
+}
+.finale-dim.out { animation: dimOut .6s ease-out forwards; }
+@keyframes dimIn { to { opacity: 1; } }
+@keyframes dimOut { from { opacity: 1; } to { opacity: 0; } }
+.stack.finale-on .rays { animation-duration: 2.4s; }
+.finale-tip { display: inline-block; font-size: 22px; color: #fff; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; text-shadow: 0 3px 0 var(--ink); animation: pulse .5s ease-in-out infinite; }
+/* wobble만 끄고 stkIn은 같은 이름으로 유지 (none으로 바꾸면 클래스가 빠질 때 등장 애니메이션이 다시 재생됨) */
+.stk.top.down.finale { animation: stkIn .6s var(--d, 0ms) backwards cubic-bezier(.2, 1.3, .4, 1); }
+.stk.finale .stk-in { animation: finaleCharge var(--fdur, 1.5s) cubic-bezier(.55, 0, .9, .5) forwards; }
+.stk.top.down.finale .card-back { animation: finaleGlow var(--fdur, 1.5s) ease-in forwards; outline: 0; }
+.stk.finale .stk-back::after {
+  content: ''; position: absolute; inset: 0; border-radius: 18px; pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, #fff 25%, color-mix(in srgb, var(--fc) 45%, #fff) 100%);
+  opacity: 0; animation: whiteUp var(--fdur, 1.5s) ease-in forwards;
+}
+@keyframes finaleCharge {
+  0% { transform: scale(1); }
+  10% { transform: scale(1.01) translateX(-1px) rotate(-.4deg); }
+  20% { transform: scale(1.02) translateX(2px) rotate(.7deg); }
+  30% { transform: scale(1.03) translateX(-2px) rotate(-1deg); }
+  40% { transform: scale(1.05) translateX(3px) rotate(1.3deg); }
+  50% { transform: scale(1.07) translateX(-4px) rotate(-1.7deg); }
+  58% { transform: scale(1.08) translateX(5px) rotate(2deg); }
+  66% { transform: scale(1.1) translateX(-6px) rotate(-2.4deg); }
+  73% { transform: scale(1.12) translateX(6px) rotate(2.7deg); }
+  80% { transform: scale(1.14) translateX(-7px) rotate(-3deg); }
+  86% { transform: scale(1.16) translateX(8px) rotate(3deg); }
+  91% { transform: scale(1.18) translateX(-8px) rotate(-3deg); }
+  95% { transform: scale(1.2) translateX(6px) rotate(2deg); }
+  100% { transform: scale(1.24); }
+}
+@keyframes finaleGlow {
+  0% { box-shadow: 0 0 0 3px var(--ink), 0 0 0 6px var(--fc), 0 0 30px 6px var(--fc); filter: brightness(1); }
+  70% { box-shadow: 0 0 0 3px var(--ink), 0 0 0 10px var(--fc), 0 0 90px 34px var(--fc); filter: brightness(1.4); }
+  100% { box-shadow: 0 0 0 3px #fff, 0 0 0 14px #fff, 0 0 160px 80px var(--fc); filter: brightness(2) saturate(.7); }
+}
+@keyframes whiteUp { 0%, 50% { opacity: 0; } 100% { opacity: .96; } }
+.charge-rings { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.charge-rings i {
+  position: absolute; left: 50%; top: 50%; width: 170%; aspect-ratio: 1; border-radius: 50%;
+  border: 5px solid var(--fc); box-shadow: 0 0 18px var(--fc), inset 0 0 18px var(--fc);
+  transform: translate(-50%, -50%) scale(1.6); opacity: 0;
+  animation: ringIn .62s ease-in infinite;
+}
+.charge-rings i:nth-child(2) { animation-delay: .2s; }
+.charge-rings i:nth-child(3) { animation-delay: .4s; }
+@keyframes ringIn {
+  0% { transform: translate(-50%, -50%) scale(1.6); opacity: 0; }
+  35% { opacity: .9; }
+  100% { transform: translate(-50%, -50%) scale(.45); opacity: 0; }
+}
+.finale-flash {
+  position: absolute; inset: 0; z-index: 58; pointer-events: none;
+  background: radial-gradient(circle at var(--cx, 50%) var(--cy, 46%), #fff 0 22%, color-mix(in srgb, var(--fc) 50%, #fff) 55%, color-mix(in srgb, var(--fc) 20%, transparent) 100%);
+  animation: finFlash 1s ease-out forwards;
+}
+@keyframes finFlash { 0% { opacity: 1; } 25% { opacity: .9; } 100% { opacity: 0; } }
+.shock {
+  position: absolute; z-index: 57; width: 140px; height: 140px; margin: -70px 0 0 -70px; border-radius: 50%; pointer-events: none;
+  border: 10px solid var(--fc); box-shadow: 0 0 24px var(--fc), inset 0 0 24px var(--fc);
+  opacity: 0; animation: shock .85s cubic-bezier(.2, .7, .3, 1) forwards;
+}
+@keyframes shock { 0% { transform: scale(.3); opacity: 1; } 100% { transform: scale(6); opacity: 0; border-width: 2px; } }
+.stk.blast .stk-front .card { animation: blastPop .7s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes blastPop { 0% { transform: scale(1.4); filter: brightness(2.2); } 60% { filter: brightness(1.1); } 100% { transform: scale(1); filter: none; } }
+.stack.shake { animation: ovShake .5s ease-out; }
+@keyframes ovShake {
+  0% { transform: translate(0, 0); }
+  15% { transform: translate(-10px, 6px); }
+  30% { transform: translate(9px, -7px); }
+  45% { transform: translate(-7px, 4px); }
+  60% { transform: translate(5px, -3px); }
+  80% { transform: translate(-2px, 1px); }
+  100% { transform: translate(0, 0); }
+}
 @keyframes wobble { 0%, 100% { rotate: 0deg; } 10% { rotate: -2deg; } 20% { rotate: 2deg; } 30% { rotate: 0deg; } }
 @keyframes glowBeat { 50% { filter: brightness(1.25); } }
 .stg-tip { position: relative; z-index: 5; text-align: center; color: var(--sub); font-size: 13px; font-weight: 700; padding: 0 16px 30px; min-height: 50px; }

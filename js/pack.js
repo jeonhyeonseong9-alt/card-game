@@ -70,6 +70,9 @@ function openPack() {
   S.pity.e = (rars.includes('E') || rars.includes('L')) ? 0 : S.pity.e + 1;
 
   const cards = rars.map(r => grantCard(pickCard(r).id, Math.random() < PACK_RATES.shiny));
+  // 가장 좋은 카드가 마지막에 나오도록 (등급 → 반짝이 순으로 오름차순)
+  const score = c => RARITY[CARD_MAP[c.id].rar].order * 2 + (c.shiny ? 1 : 0);
+  cards.sort((a, b) => score(a) - score(b));
   S.stats.opened++;
   addProgress('open');
   save();
@@ -172,7 +175,9 @@ function autoCutHome() {
 // ---------- 카드 더미 공개 ----------
 function stackItemHTML(r, i) {
   const c = CARD_MAP[r.id];
-  const special = c.rar === 'R' || c.rar === 'E' || c.rar === 'L' || r.shiny;
+  // 마지막 카드는 등급과 상관없이 엎어 두고 피날레 연출로 공개
+  const last = i === PACK_RES.cards.length - 1;
+  const special = last || c.rar === 'R' || c.rar === 'E' || c.rar === 'L' || r.shiny;
   const badge = r.isNew ? 'NEW' : r.newShiny ? '반짝 NEW' : '';
   const cls = special ? `down glow-${c.rar}${r.shiny ? ' glow-shiny' : ''}` : 'flipped';
   return `<div class="stk ${cls}" id="stk${i}" style="--d:${i * 70}ms">
@@ -274,9 +279,10 @@ function stackAdvance(dir) {
   if (!el.classList.contains('flipped')) {
     // 뒤집기 전 '차징': 카드가 떨리며 빛이 커진 뒤 공개 (기대감 연출)
     if (el.classList.contains('charging')) return;
+    const i = REVEAL_I;
+    if (i === total - 1) { finaleReveal(el, i); return; }
     el.classList.add('charging');
     vibrate(10);
-    const i = REVEAL_I;
     setTimeout(() => { el.classList.remove('charging'); if (el.isConnected && REVEAL_I === i) revealStk(el, i); }, 420);
     return;
   }
@@ -287,6 +293,74 @@ function stackAdvance(dir) {
   REVEAL_I++;
   restack();
   if (REVEAL_I >= total) setTimeout(showSummary, 380);
+}
+
+// ---------- 마지막 카드 피날레: 화면이 어두워지고, 카드가 점점 세게 떨리며 빛나다가 터지면서 공개 ----------
+function finaleColor(rar) { return rar === 'L' ? '#FFB300' : rar === 'C' ? '#8E9BB5' : RARITY[rar].color; }
+
+function finaleReveal(el, i) {
+  const r = PACK_RES.cards[i], rar = CARD_MAP[r.id].rar;
+  const dur = rar === 'L' ? 1900 : rar === 'E' ? 1600 : 1300;
+  const col = finaleColor(rar);
+  const ov = $('#overlay'), stack = $('#stack');
+  el.classList.add('charging', 'finale');
+  el.style.setProperty('--fc', col);
+  el.style.setProperty('--fdur', dur + 'ms');
+  el.insertAdjacentHTML('afterbegin', '<div class="charge-rings"><i></i><i></i><i></i></div>');
+  const dim = document.createElement('div');
+  dim.className = 'finale-dim';
+  dim.style.setProperty('--fdur', dur + 'ms');
+  ov.insertBefore(dim, stack);
+  stack.classList.add('finale-on');
+  const tip = $('#stgTip');
+  if (tip) tip.innerHTML = '<span class="finale-tip dt">마지막 카드!</span>';
+  vibrate([12, 160, 16, 120, 22, 80, 30, 50, 40, 30, 60]);
+
+  setTimeout(() => {
+    const ringEl = el.querySelector('.charge-rings');
+    if (ringEl) ringEl.remove();
+    stack.classList.remove('finale-on');
+    dim.classList.add('out');
+    setTimeout(() => dim.remove(), 700);
+    if (!el.isConnected || REVEAL_I !== i) return;
+    el.classList.remove('charging', 'finale');
+    // 섬광에 가려진 순간 바로 앞면으로 (회전 없이 '펑' 하고 드러나게)
+    const inner = el.querySelector('.stk-in');
+    inner.style.transition = 'none';
+    revealStk(el, i);
+    void inner.offsetWidth;
+    inner.style.transition = '';
+    finaleBlast(el, col, rar);
+  }, dur);
+}
+
+function finaleBlast(el, col, rar) {
+  const ov = $('#overlay');
+  const rect = el.getBoundingClientRect(), o = ov.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2 - o.left, cy = rect.top + rect.height / 2 - o.top;
+  const fx = [];
+  const flash = document.createElement('div');
+  flash.className = 'finale-flash';
+  flash.style.setProperty('--fc', col);
+  flash.style.setProperty('--cx', cx + 'px');
+  flash.style.setProperty('--cy', cy + 'px');
+  fx.push(flash);
+  [0, 140, 300].forEach(d => {
+    const s = document.createElement('div');
+    s.className = 'shock';
+    s.style.cssText = `left:${cx}px;top:${cy}px;--fc:${col};animation-delay:${d}ms`;
+    fx.push(s);
+  });
+  fx.forEach(n => ov.appendChild(n));
+  burst(el, col, rar === 'L' ? 56 : 40);
+  burst(el, '#FFFFFF', 24);
+  if (rar === 'L') burst(el, '#FF7A3D', 24);
+  const stack = $('#stack');
+  el.classList.add('blast');
+  if (stack) stack.classList.add('shake');
+  vibrate(rar === 'L' ? [60, 30, 90] : 45);
+  setTimeout(() => { el.classList.remove('blast'); if (stack) stack.classList.remove('shake'); }, 700);
+  setTimeout(() => fx.forEach(n => n.remove()), 1300);
 }
 
 function revealStk(el, i) {
