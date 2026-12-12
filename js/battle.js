@@ -2,6 +2,7 @@
 
 const MAX_TURN = 6, LANE_CAP = 4, HAND_MAX = 7;
 let B = null;
+let NEXT_AI = null;
 let uidSeq = 0;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -25,7 +26,7 @@ function effPower(inst, li, side) {
   return Math.max(0, p);
 }
 
-// 속성 공명: 한 지역에 같은 속성 아군 3장 이상이면 지역 파워 +3 (단일 속성 덱의 보상)
+// 속성 공명: 한 지역에 같은 속성 아군 3장 이상이면 지역 파워 +3
 function resonance(li, side) {
   const cnt = {};
   for (const o of B.lanes[li].cards[side]) if (o.revealed) {
@@ -62,13 +63,14 @@ function buildAiDeck() {
     if ((cnt[c.id] || 0) < playset(c.id)) { cnt[c.id] = (cnt[c.id] || 0) + 1; deck.push(c.id); }
   }
   const titles = ['견습', '숙련된', '베테랑', '마스터'];
-  const title = titles[Math.min(titles.length - 1, Math.floor((lvl - 1) / 3))];
-  return { deck, name: `${title} ${els.map(e => ELEMENTS[e].name).join('·')} 조련사`, icon: els.map(e => ELEMENTS[e].icon).join('') };
+  const tier = Math.min(titles.length - 1, Math.floor((lvl - 1) / 3));
+  return { deck, els, tier, name: `${titles[tier]} ${els.map(e => ELEMENTS[e].name).join('·')} 조련사` };
 }
 
 function startBattle() {
-  if (S.deck.length !== DECK_SIZE) { toast(`덱이 ${DECK_SIZE}장이어야 대전할 수 있어요.`); go('deck'); return; }
-  const ai = buildAiDeck();
+  if (S.deck.length !== DECK_SIZE) { toast(`덱을 ${DECK_SIZE}장으로 맞춰 주세요`); go('deck'); return; }
+  const ai = NEXT_AI || buildAiDeck();
+  NEXT_AI = null;
   const ter = shuffle([...TERRAINS]).slice(0, 3);
   B = {
     turn: 0, ai,
@@ -83,6 +85,17 @@ function startBattle() {
   drawCards(0, 3); drawCards(1, 3);
   startTurn();
   go('battle');
+  showVsIntro();
+}
+
+function showVsIntro() {
+  const el = document.createElement('div');
+  el.className = 'vs-intro';
+  el.innerHTML = `<div class="vi-side me"><div class="av me">${ICON.user}</div><b>나</b></div>
+    <div class="vi-vs">VS</div>
+    <div class="vi-side opp"><div class="av">${B.ai.els.map(e => elIcon(e)).join('')}</div><b>${B.ai.name}</b></div>`;
+  $('#phone').appendChild(el);
+  setTimeout(() => el.remove(), 1600);
 }
 
 function startTurn() {
@@ -94,8 +107,8 @@ function startTurn() {
   }
   B.staged = [];
   B.sel = null;
-  B.msg = B.turn === MAX_TURN ? '🔥 마지막 턴! 모든 걸 쏟아부으세요' :
-    `턴 ${B.turn} — ${B.turn % 2 === 1 ? '내 카드가 먼저' : '상대 카드가 먼저'} 공개돼요`;
+  B.msg = B.turn === MAX_TURN ? '마지막 턴! 남은 에너지를 모두 쓰세요'
+    : `턴 ${B.turn} · ${B.turn % 2 === 1 ? '내 카드가' : '상대 카드가'} 먼저 공개돼요`;
 }
 
 // ---------- 플레이어 조작 ----------
@@ -216,7 +229,7 @@ function applyReveal(inst, li, side) {
     case 'burn': foes.forEach(o => buff(o, -v)); break;
     case 'burn_all': B.lanes.forEach(LL => LL.cards[en].forEach(o => { if (o.revealed) buff(o, -v); })); break;
     case 'draw': drawCards(side, v); addFx(inst, `드로우 ${v}`, 'up'); break;
-    case 'surge': B.surge[side] += v; addFx(inst, `⚡+${v}`, 'up'); break;
+    case 'surge': B.surge[side] += v; addFx(inst, `에너지 +${v}`, 'up'); break;
     case 'terrain': if (L.t.el === c.el) buff(inst, v); break;
     case 'late': if (B.turn === MAX_TURN) buff(inst, v); break;
     case 'snipe': { const t = pickBy(foes, li, en, (a, b) => a > b); if (t) buff(t, -v); break; }
@@ -232,7 +245,7 @@ function applyReveal(inst, li, side) {
       const t = pickBy(foes, li, en, (a, b) => a < b);
       if (t) {
         L.cards[en].splice(L.cards[en].indexOf(t), 1);
-        B.msg = `💥 ${c.name}이(가) ${CARD_MAP[t.id].name}을(를) 파괴했어요!`;
+        B.msg = `${c.name}이(가) ${CARD_MAP[t.id].name}을(를) 파괴했어요!`;
       }
       break;
     }
@@ -249,7 +262,7 @@ async function endTurn() {
   const mineQ = B.staged.map(s => ({ ...s, side: 0 }));
   const aiQ = B.aiStaged.map(s => ({ ...s, side: 1 }));
   const order = B.turn % 2 === 1 ? [...mineQ, ...aiQ] : [...aiQ, ...mineQ];
-  B.msg = aiQ.length ? `상대가 카드 ${aiQ.length}장을 냈어요 — 공개!` : '상대는 이번 턴에 카드를 내지 않았어요';
+  B.msg = aiQ.length ? `상대가 카드 ${aiQ.length}장을 냈어요 · 공개!` : '상대는 이번 턴에 카드를 내지 않았어요';
   renderBattle();
   for (const p of order) {
     await sleep(520);
@@ -274,7 +287,7 @@ async function endTurn() {
   renderBattle();
 }
 
-function finishBattle(surrender = false) {
+function finishBattle(surrendered = false) {
   B.over = true;
   B.busy = false;
   let w = 0, l = 0, t0 = 0, t1 = 0;
@@ -284,9 +297,9 @@ function finishBattle(surrender = false) {
     if (a > b) w++; else if (b > a) l++;
   });
   let result = w > l ? 'win' : l > w ? 'lose' : t0 > t1 ? 'win' : t1 > t0 ? 'lose' : 'draw';
-  if (surrender) result = 'lose';
+  if (surrendered) result = 'lose';
   const R = { win: { gold: 30, xp: 25 }, draw: { gold: 15, xp: 12 }, lose: { gold: 10, xp: 8 } }[result];
-  if (surrender) { R.gold = 0; R.xp = 3; }
+  if (surrendered) { R.gold = 0; R.xp = 3; }
   S.gold += R.gold;
   const ups = addXp(R.xp);
   if (result === 'win') { S.stats.wins++; addProgress('win'); }
@@ -298,118 +311,138 @@ function finishBattle(surrender = false) {
   renderBattle();
   renderHeader();
   const title = { win: '승리!', lose: '패배', draw: '무승부' }[result];
-  const sub = surrender ? '항복했어요' : `지역 ${w} : ${l}${w === l ? ` (총 파워 ${t0} : ${t1})` : ''}`;
+  const sub = surrendered ? '항복했어요' : `지역 ${w} : ${l}${w === l ? ` · 총 파워 ${t0} : ${t1}` : ''}`;
   const show = () => showModal(`
     <div class="result ${result}">
-      <h1>${title}</h1>
-      <p>${sub}</p>
-      <div class="rewards">🪙 +${R.gold} &nbsp; ⭐ XP +${R.xp}${ups ? `<div class="lvup">레벨 업! Lv.${S.level} — 🎫 팩 ${ups}개 획득</div>` : ''}</div>
-      <div class="row-btns">
-        <button class="btn primary" onclick="closeModal();startBattle()">다시 대전</button>
-        <button class="btn" onclick="closeModal();B=null;go('home')">로비로</button>
+      <div class="res-title">${title}</div>
+      <div class="res-sub">${sub}</div>
+      <div class="res-rw"><span>${ICON.coin}+${R.gold}</span><span class="xp">XP +${R.xp}</span></div>
+      ${ups ? `<div class="res-lv">레벨 업! Lv.${S.level} · 팩 ${ups}개 획득</div>` : ''}
+      <div class="dlg-btns">
+        <button class="btn" onclick="closeModal();exitBattle()">나가기</button>
+        <button class="btn cta" onclick="closeModal();startBattle()">다시 대전</button>
       </div>
-    </div>`);
-  if (surrender) show(); else setTimeout(show, 500);
+    </div>`, false);
+  if (surrendered) show(); else setTimeout(show, 600);
+}
+
+function exitBattle() {
+  B = null;
+  go('battle');
 }
 
 function surrender() {
   if (!B || B.over) return;
-  if (!confirm('항복할까요? 보상이 거의 없어요.')) return;
-  finishBattle(true);
+  askConfirm('항복할까요?', '이번 대전은 패배로 기록되고 보상이 거의 없어요.', '항복', () => finishBattle(true), true);
 }
 
 // ---------- 렌더링 ----------
 function miniCard(inst, li, side) {
   const c = CARD_MAP[inst.id];
-  if (!inst.revealed && side === 1) return `<div class="card sm back-card"><div class="back-logo">◆</div></div>`;
+  if (!inst.revealed && side === 1) return `<div class="mini">${cardBackHTML('xs')}</div>`;
   const p = effPower(inst, li, side);
   const powCls = p > c.pow ? 'up' : p < c.pow ? 'down' : '';
   const fx = B.fx[inst.uid] && B.fx[inst.uid].until > Date.now() ? B.fx[inst.uid] : null;
   const pending = !inst.revealed;
-  const pop = inst.justRevealed && Date.now() - inst.justRevealed < 600 ? 'pop' : '';
+  const pop = inst.justRevealed && Date.now() - inst.justRevealed < 600 ? ' pop' : '';
   const shiny = side === 0 && hasShiny(inst.id);
-  const onclick = pending ? `unstage(${inst.uid})` : `showCardDetail('${inst.id}', true)`;
-  return `<div class="mini-wrap ${pending ? 'pending' : ''} ${pop}" onclick="event.stopPropagation();${onclick}" title="${c.name}">
-    ${cardHTML(inst.id, { size: 'sm', pow: p, powCls, shiny })}
+  const onclick = pending ? `unstage(${inst.uid})` : `inspectCard('${inst.id}', {readOnly:true, shiny:${shiny}})`;
+  return `<div class="mini${pending ? ' pending' : ''}${pop}" onclick="event.stopPropagation();${onclick}">
+    ${cardHTML(inst.id, { size: 'xs', pow: p, powCls, shiny })}
     ${fx ? `<div class="fx ${fx.kind}">${fx.text}</div>` : ''}
-    ${pending ? '<div class="pending-tag">대기 · 탭하면 취소</div>' : ''}
+    ${pending ? '<div class="pend-x">×</div>' : ''}
   </div>`;
 }
 
 function renderBattle() {
   if (CURRENT !== 'battle') return;
-  const app = document.getElementById('app');
+  $('#phone').classList.toggle('battle-mode', !!B);
+  const app = $('#app');
   if (!B) { app.innerHTML = battleLobbyHTML(); return; }
+
   const lanesHTML = B.lanes.map((L, i) => {
     const a = laneTotal(i, 0), b = laneTotal(i, 1);
     const ra = resonance(i, 0), rb = resonance(i, 1);
     const canDrop = B.sel != null && !B.busy && L.cards[0].length < laneCap(L);
     return `
-      <div class="lane ${canDrop ? 'droppable' : ''}" onclick="bLaneClick(${i})" ondragover="event.preventDefault()" ondrop="bDrop(event,${i})">
-        <div class="lane-side enemy">${L.cards[1].map(o => miniCard(o, i, 1)).join('')}</div>
-        <div class="lane-mid">
-          <div class="lp enemy ${b > a ? 'win' : ''}">${b}${rb ? `<span class="reso" title="속성 공명 +3">${ELEMENTS[rb].icon}</span>` : ''}</div>
-          <div class="terrain" onclick="event.stopPropagation();toast('${L.t.icon} ${L.t.name}: ${L.t.text}')">
-            <div class="t-icon">${L.t.icon}</div>
-            <div class="t-name">${L.t.name}</div>
-            <div class="t-text">${L.t.text}</div>
-          </div>
-          <div class="lp me ${a > b ? 'win' : ''}">${a}${ra ? `<span class="reso" title="속성 공명 +3">${ELEMENTS[ra].icon}</span>` : ''}</div>
+      <div class="lane${canDrop ? ' droppable' : ''}" onclick="bLaneClick(${i})" ondragover="event.preventDefault()" ondrop="bDrop(event,${i})">
+        <div class="ls enemy">${L.cards[1].map(o => miniCard(o, i, 1)).join('')}</div>
+        <div class="loc" style="--tint:${L.t.tint}">
+          <div class="lp enemy${b > a ? ' win' : ''}">${b}${rb ? '<i class="reso">+3</i>' : ''}</div>
+          <div class="loc-ic">${L.t.icon}</div>
+          <div class="loc-nm">${L.t.name}</div>
+          <div class="loc-tx">${L.t.text}</div>
+          <div class="lp me${a > b ? ' win' : ''}">${a}${ra ? '<i class="reso">+3</i>' : ''}</div>
         </div>
-        <div class="lane-side me">${L.cards[0].map(o => miniCard(o, i, 0)).join('')}
-          ${L.cards[0].length < laneCap(L) ? `<div class="slot-hint">${laneCap(L) - L.cards[0].length}칸</div>` : ''}</div>
+        <div class="ls me">${L.cards[0].map(o => miniCard(o, i, 0)).join('')}${canDrop ? '<div class="drop-slot">+</div>' : ''}</div>
       </div>`;
   }).join('');
 
-  const handHTML = B.hands[0].map(inst => {
+  const hand = B.hands[0], n = hand.length;
+  const W = Math.min($('#phone').clientWidth || 400, 520) - 28;
+  const cw = W < 350 ? 74 : 84;
+  const step = n > 1 ? Math.min(cw + 6, (W - cw) / (n - 1)) : 0;
+  const handHTML = hand.map((inst, idx) => {
     const cost = instCost(inst);
     const playable = !B.busy && !B.over && cost <= B.energy[0];
-    return `<div class="hand-card ${B.sel === inst.uid ? 'sel' : ''} ${playable ? 'playable' : 'dim'}"
+    const off = idx - (n - 1) / 2;
+    const sel = B.sel === inst.uid;
+    return `<div class="hc${sel ? ' sel' : ''} ${playable ? 'ok' : 'no'}"
+        style="left:calc(50% + ${(off * step - cw / 2).toFixed(1)}px);--rot:${(off * 2.5).toFixed(1)}deg;--lift:${(Math.abs(off) * 2.5).toFixed(1)}px;z-index:${sel ? 40 : idx + 1}"
         draggable="${playable}" ondragstart="bDragStart(event,${inst.uid})" onclick="bSelect(${inst.uid})">
-        ${cardHTML(inst.id, { size: 'mid', cost, shiny: hasShiny(inst.id) })}</div>`;
+        ${cardHTML(inst.id, { size: 'sm', cost, shiny: hasShiny(inst.id) })}</div>`;
   }).join('');
+
+  const selInst = hand.find(i => i.uid === B.sel);
+  const info = selInst ? `<b>${CARD_MAP[selInst.id].name}</b> · ${abilityText(CARD_MAP[selInst.id])}`
+    : B.over ? '대전이 끝났어요' : B.busy ? '카드를 공개하는 중…' : '카드를 탭하고, 놓을 지역을 탭하세요';
 
   app.innerHTML = `
     <div class="battle">
-      <div class="b-top">
-        <div class="opp">${B.ai.icon} <b>${B.ai.name}</b> <span class="muted">손패 ${B.hands[1].length} · 덱 ${B.decks[1].length}</span></div>
-        <div class="turn-ind">턴 <b>${B.turn}</b> / ${MAX_TURN}</div>
-        <button class="btn small ghost" onclick="surrender()">항복</button>
+      <div class="b-head">
+        <div class="opp-av">${B.ai.els.map(e => elIcon(e)).join('')}</div>
+        <div class="opp-info"><b>${B.ai.name}</b><span>손패 ${B.hands[1].length} · 덱 ${B.decks[1].length}</span></div>
+        <div class="turn-pill${B.turn === MAX_TURN ? ' last' : ''}">턴 <b>${B.turn}</b>/${MAX_TURN}</div>
+        <button class="ic-btn" onclick="surrender()" aria-label="항복">${ICON.flag}</button>
       </div>
       <div class="b-msg">${B.msg}</div>
       <div class="lanes">${lanesHTML}</div>
       <div class="b-bottom">
-        <div class="energy-orb"><div class="e-num">${B.energy[0]}</div><div class="e-lbl">에너지</div></div>
-        <div class="hand">${handHTML || '<div class="muted">손패가 없어요</div>'}</div>
-        <div class="end-wrap">
-          <button class="btn primary end-btn" ${B.busy || B.over ? 'disabled' : ''} onclick="endTurn()">${B.busy ? '공개 중…' : B.turn === MAX_TURN ? '최종 공개' : '턴 종료'}</button>
-          <div class="muted small">덱 ${B.decks[0].length}장</div>
+        <div class="b-ctrl">
+          <div class="energy"><b>${B.energy[0]}</b><small>에너지</small></div>
+          <div class="sel-info">${info}</div>
+          <button class="btn cta end" ${B.busy || B.over ? 'disabled' : ''} onclick="endTurn()">${B.busy ? '공개 중' : B.turn === MAX_TURN ? '최종 공개' : '턴 종료'}</button>
         </div>
+        <div class="hand" style="--cw:${cw}px">${handHTML || '<div class="hand-empty">손패가 없어요</div>'}</div>
+        <div class="b-foot">내 덱 ${B.decks[0].length}장 남음</div>
       </div>
-      <div class="b-help muted small">카드를 고른 뒤 지역을 탭하거나 끌어다 놓으세요 · 3개 지역 중 2곳에서 파워가 높으면 승리 · 같은 속성 3장이 한 지역에 모이면 <b>공명 +3</b></div>
     </div>`;
 }
 
 function battleLobbyHTML() {
+  if (!NEXT_AI) NEXT_AI = buildAiDeck();
+  const ai = NEXT_AI;
   const deckOk = S.deck.length === DECK_SIZE;
-  const els = {};
-  S.deck.forEach(id => { const e = CARD_MAP[id].el; els[e] = (els[e] || 0) + 1; });
+  const sorted = [...S.deck].sort((a, b) => CARD_MAP[a].cost - CARD_MAP[b].cost || a.localeCompare(b));
+  const stars = '★'.repeat(ai.tier + 1) + '☆'.repeat(3 - Math.min(3, ai.tier + 1));
   return `
-    <div class="panel center-panel">
-      <h2>⚔️ 대전</h2>
-      <p>6턴 동안 3개의 지역에 카드를 배치해 <b>2개 지역</b>을 차지하면 승리해요. 한 판에 약 3분!</p>
-      <ul class="rules">
-        <li>매 턴 에너지가 1씩 늘어요 (1턴 1 → 6턴 6)</li>
-        <li>양쪽이 동시에 카드를 내고, 턴이 끝나면 공개돼요. 홀수 턴은 내 카드가, 짝수 턴은 상대 카드가 먼저 공개돼요</li>
-        <li>지형마다 특수 규칙이 있어요 — 덱의 속성과 맞는 지형을 노리세요</li>
-        <li>한 지역에 같은 속성 아군이 3장 이상이면 <b>속성 공명</b>으로 +3</li>
-      </ul>
-      <div class="deck-summary">내 덱: ${S.deck.length}/${DECK_SIZE}장 ${Object.entries(els).map(([e, n]) => `${ELEMENTS[e].icon}${n}`).join(' ')}</div>
-      <div class="row-btns">
-        <button class="btn primary big" ${deckOk ? '' : 'disabled'} onclick="startBattle()">대전 시작</button>
-        <button class="btn" onclick="go('deck')">덱 편집</button>
+    <div class="page lobby">
+      <div class="page-h"><h1>대전</h1><span class="rec">${S.stats.wins}승 ${S.stats.losses}패 ${S.stats.draws}무</span></div>
+      <div class="vs-card">
+        <div class="vs-side"><div class="av me">${ICON.user}</div><b>나</b><span>Lv.${S.level}</span></div>
+        <div class="vs-mid">VS</div>
+        <div class="vs-side"><div class="av">${ai.els.map(e => elIcon(e)).join('')}</div><b>${ai.name}</b><span class="stars">${stars}</span></div>
       </div>
-      <p class="muted small">상대 강도는 내 레벨에 따라 올라가요 (현재 Lv.${S.level}) · 승리 🪙30 / 패배 🪙10</p>
-      <p class="muted small">전적 ${S.stats.wins}승 ${S.stats.losses}패 ${S.stats.draws}무</p>
+      <div class="how">
+        <div class="how-step"><i>1</i><b>배치</b><span>에너지만큼 카드를 지역에 놓아요</span></div>
+        <div class="how-step"><i>2</i><b>공개</b><span>턴이 끝나면 양쪽이 동시에 공개</span></div>
+        <div class="how-step"><i>3</i><b>점령</b><span>6턴 뒤 3곳 중 2곳을 이기면 승리</span></div>
+      </div>
+      <div class="box">
+        <div class="box-h"><b>내 덱</b><span class="${deckOk ? 'ok' : 'warn'}">${S.deck.length}/${DECK_SIZE}</span><button class="link-btn" onclick="go('deck')">편집${ICON.chev}</button></div>
+        <div class="md-cards">${sorted.map(id => cardHTML(id, { size: 'xs', shiny: hasShiny(id) })).join('')}</div>
+      </div>
+      <button class="btn cta xl wide" ${deckOk ? '' : 'disabled'} onclick="startBattle()">대전 시작</button>
+      <p class="fine">승리 ${ICON.coin}30 · 패배 ${ICON.coin}10 · 같은 속성 3장이 한 지역에 모이면 공명 +3</p>
     </div>`;
 }

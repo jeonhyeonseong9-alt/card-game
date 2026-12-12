@@ -1,211 +1,172 @@
-// ===== 화면 / 공통 UI =====
+// ===== 화면 전환 / 홈(팩) / 도감 / 덱 / 미션 =====
 
 let CURRENT = 'home';
 let CF = { el: 'all', rar: 'all', own: 'all' };
+let DF = 'all';
 let SHOW_NEW = new Set();
 
-const $ = s => document.querySelector(s);
-
-function cardHTML(id, o = {}) {
-  const c = CARD_MAP[id], el = ELEMENTS[c.el], r = RARITY[c.rar];
-  const cost = o.cost ?? c.cost, pow = o.pow ?? c.pow;
-  const costCls = cost < c.cost ? 'up' : '';
-  const cls = ['card', 'r-' + c.rar, o.size || 'md', o.shiny ? 'shiny' : '', o.locked ? 'locked' : ''].join(' ');
-  return `<div class="${cls}" style="--el1:${el.grad[0]};--el2:${el.grad[1]};--rc:${r.color}">
-    <div class="card-inner">
-      <div class="c-cost ${costCls}">${cost}</div>
-      <div class="c-pow ${o.powCls || ''}">${pow}</div>
-      <div class="c-art"><span>${o.locked ? '❔' : c.emoji}</span></div>
-      <div class="c-name">${o.locked ? '???' : c.name}</div>
-      <div class="c-text">${abilityText(c)}</div>
-      <div class="c-foot"><span>${el.icon} ${el.name}</span><span class="c-rar">${'◆'.repeat(r.order + 1)} ${r.name}</span></div>
-    </div>
-    ${o.shiny ? '<div class="holo"></div>' : ''}
-    ${o.badge ? `<div class="badge">${o.badge}</div>` : ''}
-  </div>`;
-}
-
-// ---------- 공통 ----------
-function toast(msg) {
-  const t = $('#toast');
-  t.innerHTML = msg;
-  t.classList.add('show');
-  clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove('show'), 2400);
-}
-
-function showModal(html) {
-  const m = $('#modal');
-  m.innerHTML = `<div class="modal-box">${html}</div>`;
-  m.className = 'modal';
-  m.onclick = e => { if (e.target === m) closeModal(); };
-}
-function closeModal() { $('#modal').className = 'modal hidden'; }
-
-function closeOverlay() {
-  const ov = $('#overlay');
-  ov.className = 'overlay hidden';
-  ov.innerHTML = '';
-  rerender();
-}
-
-function fmtTime(ms) {
-  const s = Math.ceil(ms / 1000);
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
-  return `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}`;
-}
+const TABS = [
+  ['collection', '도감', 'book'],
+  ['deck', '덱', 'cards'],
+  ['home', '팩', 'pack'],
+  ['battle', '대전', 'swords'],
+  ['missions', '미션', 'check'],
+];
 
 function go(screen) {
-  if (CURRENT === 'battle' && screen !== 'battle' && B && !B.over) {
-    if (!confirm('대전 중이에요. 나가면 패배 처리돼요. 나갈까요?')) return;
-    finishBattle(true);
-    closeModal();
-    B = null;
-  }
-  if (CURRENT === 'battle' && B && B.over) B = null;
   if (screen === 'collection') { SHOW_NEW = new Set(S.newIds); S.newIds = []; save(); }
   CURRENT = screen;
-  document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.s === screen));
+  closeInspect();
+  closeSheet();
   rerender();
-  window.scrollTo(0, 0);
+  $('#app').scrollTop = 0;
 }
 
 function rerender() {
+  $('#phone').classList.toggle('battle-mode', CURRENT === 'battle' && !!B);
   renderHeader();
   if (CURRENT === 'home') renderHome();
   else if (CURRENT === 'collection') renderCollection();
   else if (CURRENT === 'deck') renderDeck();
   else if (CURRENT === 'battle') renderBattle();
+  else if (CURRENT === 'missions') renderMissions();
 }
 
-function renderHeader() {
+function renderHeader() { renderStatus(); renderTabbar(); }
+
+function renderStatus() {
   const need = xpNeed(S.level);
-  $('#res').innerHTML = `
-    <div class="lv" title="XP ${S.xp}/${need}">Lv.${S.level}<div class="xpbar"><i style="width:${(S.xp / need) * 100}%"></i></div></div>
-    <div class="res-item" title="골드">🪙 ${S.gold}</div>
-    <div class="res-item" title="가루: 카드 제작에 사용">✨ ${S.dust}</div>
-    <div class="res-item" title="열 수 있는 팩">🎴 ${packCount()}</div>`;
-  const nb = document.querySelector('.nav button[data-s="collection"]');
-  if (nb) nb.classList.toggle('dot', S.newIds.length > 0);
+  $('#status').innerHTML = `
+    <button class="lv-ring" style="--p:${Math.round((S.xp / need) * 100)}%" onclick="go('missions')" aria-label="레벨">
+      <span class="lv-in"><small>Lv</small>${S.level}</span>
+    </button>
+    <div class="pills">
+      <div class="pill" title="골드">${ICON.coin}<b>${S.gold}</b></div>
+      <div class="pill" title="가루 · 카드 제작에 사용">${ICON.dust}<b>${S.dust}</b></div>
+      <div class="pill" title="열 수 있는 팩">${ICON.ticket}<b>${packCount()}</b></div>
+    </div>`;
 }
 
-// ---------- 홈 ----------
-function renderHome() {
+function missionClaimable() {
   checkDaily();
-  const n = packCount();
-  const uniq = uniqueOwned();
-  const missions = MISSIONS.map(m => {
-    const p = Math.min(m.goal, S.daily.prog[m.id] || 0);
-    const done = p >= m.goal, claimed = S.daily.claimed[m.id];
-    return `<div class="mission ${claimed ? 'claimed' : ''}">
-      <div class="m-text">${m.text}<div class="m-bar"><i style="width:${(p / m.goal) * 100}%"></i></div></div>
-      <div class="m-prog">${p}/${m.goal}</div>
-      ${claimed ? '<span class="muted">완료</span>' :
-        `<button class="btn small ${done ? 'primary' : ''}" ${done ? '' : 'disabled'} onclick="claimMission('${m.id}')">${m.label}</button>`}
-    </div>`;
-  }).join('');
+  return MISSIONS.some(m => !S.daily.claimed[m.id] && (S.daily.prog[m.id] || 0) >= m.goal);
+}
+function milestoneClaimable() {
+  const u = uniqueOwned();
+  return MILESTONES.some((m, i) => !S.milestones[i] && u >= m.need);
+}
 
+function renderTabbar() {
+  const dots = {
+    collection: S.newIds.length > 0 || milestoneClaimable(),
+    deck: S.deck.length !== DECK_SIZE,
+    missions: missionClaimable(),
+  };
+  const n = packCount();
+  $('#tabbar').innerHTML = TABS.map(([id, label, icon]) => `
+    <button class="tab${id === 'home' ? ' center' : ''}${CURRENT === id ? ' active' : ''}" onclick="go('${id}')">
+      <span class="tab-ic">${ICON[icon]}${dots[id] ? '<i class="tab-dot"></i>' : ''}${id === 'home' && n ? `<i class="tab-count">${n}</i>` : ''}</span>
+      <span class="tab-lb">${label}</span>
+    </button>`).join('');
+}
+
+// ---------- 홈: 가운데 팩을 밀어서 바로 개봉 ----------
+function renderHome() {
+  const n = packCount();
+  const full = S.freeCharge >= FREE_CAP;
+  const gauge = full ? 100 : (1 - freeRemainMs() / FREE_INTERVAL) * 100;
+  const first = S.stats.opened === 0;
   $('#app').innerHTML = `
     <div class="home">
-      <section class="hero panel">
-        <div class="hero-pack ${n ? 'ready' : ''}" onclick="startPackOpening()">
-          <div class="pack mini"><div class="pack-shine"></div><div class="pack-icons">🔥💧🌿⚡</div><div class="pack-logo">ELEMENTAL<b>PACK</b></div></div>
-          ${n ? `<div class="pack-count">${n}</div>` : ''}
+      <div class="set-line"><span class="set-chip">1탄</span><b>원소의 각성</b>
+        <button class="ic-btn sm" onclick="showRates()" aria-label="확률 정보">${ICON.info}</button></div>
+
+      <div class="pk-wrap${n ? '' : ' empty'}">
+        <div class="pk-glow"></div>
+        <div class="pk-fan">${cardBackHTML('fan l')}${cardBackHTML('fan r')}</div>
+        <div class="pk-stack" id="pkStack">
+          ${packHTML('body')}${packHTML('top')}
+          <div class="cut-line"><i class="cut-fill" id="cutFill"></i></div>
+          ${n ? '<div class="swipe-hint"><i></i></div>' : '<div class="pk-lock">충전 중</div>'}
         </div>
-        <div class="hero-info">
-          <h2>팩 개봉</h2>
-          <div class="free-line">🎁 무료 팩 <b>${S.freeCharge}/${FREE_CAP}</b>
-            <span id="freeTimer" class="muted">${S.freeCharge < FREE_CAP ? `· 다음 충전 ${fmtTime(freeRemainMs())}` : '· 가득 참'}</span></div>
-          <div class="free-line">🎫 팩 티켓 <b>${S.tickets}</b></div>
-          <div class="row-btns">
-            <button class="btn primary big" ${n ? '' : 'disabled'} onclick="startPackOpening()">팩 열기</button>
-            <button class="btn" onclick="buyPack()">팩 구매 🪙${PACK_PRICE}</button>
-          </div>
-          <div class="pity-line">${pityText()} · <a href="#" onclick="showRates();return false">확률 공개</a></div>
+      </div>
+
+      <div class="home-hint">${n
+        ? (first ? `환영 선물로 팩 <b>${n}</b>개가 도착했어요! 팩 윗부분을 옆으로 밀어서 뜯어보세요` : '팩 윗부분을 옆으로 밀어서 뜯어보세요')
+        : '무료 팩이 충전되면 다시 열 수 있어요'}</div>
+
+      <div class="home-cta">
+        ${n ? `<button class="btn cta xl wide" onclick="autoCutHome()">팩 열기<span class="cnt">${n}</span></button>`
+          : `<button class="btn cta xl wide" ${S.gold >= PACK_PRICE ? '' : 'disabled'} onclick="buyPack()">${ICON.coin}${PACK_PRICE} 팩 구매</button>`}
+      </div>
+
+      <div class="free-card">
+        <div class="fc-ic">${ICON.hourglass}</div>
+        <div class="fc-main">
+          <div class="fc-row"><b>무료 팩</b><span id="freeTimer">${full ? '가득 참' : `다음 충전 ${fmtTime(freeRemainMs())}`}</span></div>
+          <div class="fc-bar"><i id="freeBar" style="width:${gauge}%"></i></div>
         </div>
-      </section>
+        <div class="fc-cnt">${S.freeCharge}<small>/${FREE_CAP}</small></div>
+      </div>
 
-      <section class="panel">
-        <h3>📅 오늘의 미션 <span class="muted small">매일 자정 초기화</span></h3>
-        ${missions}
-      </section>
-
-      <section class="panel quick">
-        <div class="q-item" onclick="go('collection')"><div class="q-big">${uniq}<small>/${CARDS.length}</small></div><div>도감 수집</div></div>
-        <div class="q-item" onclick="go('battle')"><div class="q-big">${S.stats.wins}<small>승</small></div><div>대전하기 ⚔️</div></div>
-        <div class="q-item" onclick="go('deck')"><div class="q-big">${S.deck.length}<small>/${DECK_SIZE}</small></div><div>내 덱</div></div>
-      </section>
-
-      <p class="muted small center">진행 상황은 이 브라우저에 자동 저장돼요 · <a href="#" onclick="confirmReset();return false">데이터 초기화</a></p>
+      <div class="pity-chips">
+        <span class="chip-p e">영웅 확정까지 <b>${PACK_RATES.pityE - S.pity.e}</b></span>
+        <span class="chip-p l">전설 확정까지 <b>${PACK_RATES.pityL - S.pity.l}</b></span>
+        ${n ? `<button class="chip-p buy" onclick="buyPack()">${ICON.coin}${PACK_PRICE} 구매</button>` : ''}
+      </div>
     </div>`;
+  attachCut($('#pkStack'), doCut, autoCutHome);
 }
 
-function claimMission(id) {
-  const m = MISSIONS.find(x => x.id === id);
-  if (!m || S.daily.claimed[id] || (S.daily.prog[id] || 0) < m.goal) return;
-  S.daily.claimed[id] = true;
-  grantReward(m.reward);
-  save();
-  toast(`미션 보상 ${m.label} 획득!`);
-  rerender();
+// ---------- 도감 ----------
+function elSeg(cur, fn) {
+  return [['all', '전체'], ...Object.keys(ELEMENTS).map(k => [k, ELEMENTS[k].name])].map(([v, label]) =>
+    `<button class="${cur === v ? 'on' : ''}" onclick="${fn}('${v}')">${v === 'all' ? '' : elIcon(v)}${label}</button>`).join('');
 }
+function setCollEl(v) { CF.el = v; renderCollection(); }
+function setCF(k, v) { CF[k] = v; renderCollection(); }
 
-function confirmReset() {
-  if (!confirm('모든 진행 상황을 지우고 처음부터 시작할까요?')) return;
-  resetSave();
-  B = null;
-  go('home');
-}
-
-// ---------- 컬렉션 ----------
 function renderCollection() {
   const uniq = uniqueOwned();
-  const chips = (key, opts) => opts.map(([v, label]) =>
-    `<button class="chip ${CF[key] === v ? 'on' : ''}" onclick="CF.${key}='${v}';renderCollection()">${label}</button>`).join('');
   const list = CARDS.filter(c =>
     (CF.el === 'all' || c.el === CF.el) &&
     (CF.rar === 'all' || c.rar === CF.rar) &&
     (CF.own === 'all' || (CF.own === 'have' ? owned(c.id) > 0 : owned(c.id) === 0)));
-
   const ms = MILESTONES.map((m, i) => {
-    const got = S.milestones[i];
-    const can = uniq >= m.need && !got;
-    return `<div class="ms ${got ? 'got' : can ? 'can' : ''}">
-      <div>${m.need}종</div><div>🎫×${m.tickets}</div>
-      ${can ? `<button class="btn small primary" onclick="claimMilestone(${i})">받기</button>` : got ? '<span>✔</span>' : ''}
-    </div>`;
-  }).join('');
-
-  const elStats = Object.keys(ELEMENTS).map(e => {
-    const all = CARDS.filter(c => c.el === e);
-    const have = all.filter(c => owned(c.id) > 0).length;
-    return `<span>${ELEMENTS[e].icon} ${have}/${all.length}</span>`;
+    const got = S.milestones[i], can = uniq >= m.need && !got;
+    return `<button class="ms${got ? ' got' : can ? ' can' : ''}" ${can ? `onclick="claimMilestone(${i})"` : ''}>
+      <b>${m.need}종</b><span>${got ? '받음' : can ? '받기!' : `팩 ${m.tickets}개`}</span></button>`;
   }).join('');
 
   $('#app').innerHTML = `
-    <div class="panel">
-      <div class="coll-head">
-        <h2>📖 도감 <span class="muted">${uniq}/${CARDS.length}</span></h2>
-        <div class="el-stats">${elStats}</div>
-        <div class="dust-box">✨ 가루 <b>${S.dust}</b></div>
+    <div class="page">
+      <div class="page-h"><h1>도감</h1></div>
+      <div class="box">
+        <div class="ct-row">
+          <div class="ct-big">${uniq}<small> / ${CARDS.length}</small></div>
+          <div class="ct-els">${Object.keys(ELEMENTS).map(e =>
+            `<span>${elIcon(e)}${CARDS.filter(c => c.el === e && owned(c.id)).length}</span>`).join('')}</div>
+        </div>
+        <div class="bar"><i style="width:${(uniq / CARDS.length) * 100}%"></i></div>
+        <div class="ms-row">${ms}</div>
       </div>
-      <div class="progress"><i style="width:${(uniq / CARDS.length) * 100}%"></i></div>
-      <div class="milestones">${ms}</div>
-      <div class="filters">
-        ${chips('el', [['all', '전체'], ...Object.entries(ELEMENTS).map(([k, e]) => [k, e.icon + ' ' + e.name])])}
-        <span class="sep"></span>
-        ${chips('rar', [['all', '모든 등급'], ...Object.entries(RARITY).map(([k, r]) => [k, r.name])])}
-        <span class="sep"></span>
-        ${chips('own', [['all', '전체'], ['have', '보유'], ['miss', '미보유']])}
+      <div class="seg">${elSeg(CF.el, 'setCollEl')}</div>
+      <div class="chips">
+        ${[['all', '모든 등급'], ...Object.entries(RARITY).map(([k, r]) => [k, r.name])].map(([v, l]) =>
+          `<button class="chip${CF.rar === v ? ' on' : ''}" onclick="setCF('rar','${v}')">${l}</button>`).join('')}
+        <span class="chip-sep"></span>
+        ${[['all', '전체'], ['have', '보유'], ['miss', '미보유']].map(([v, l]) =>
+          `<button class="chip${CF.own === v ? ' on' : ''}" onclick="setCF('own','${v}')">${l}</button>`).join('')}
       </div>
-      <div class="grid">
+      <div class="tip-line">${ICON.rotate}${IS_TOUCH ? '카드를 길게 누른 채 움직이면 3D로 볼 수 있어요' : '카드를 우클릭한 채 마우스를 움직이면 3D로 볼 수 있어요'}</div>
+      <div class="grid3">
         ${list.map(c => {
           const n = owned(c.id);
-          return `<div class="grid-item" onclick="showCardDetail('${c.id}')">
-            ${cardHTML(c.id, { shiny: hasShiny(c.id), locked: n === 0, badge: SHOW_NEW.has(c.id) ? 'NEW' : '' })}
-            <div class="g-count">${n ? `보유 ${n}/${playset(c.id)}${hasShiny(c.id) ? ' ✨' : ''}` : `<span class="muted">미보유 · ✨${RARITY[c.rar].craft}</span>`}</div>
+          return `<div class="gi" onclick="inspectCard('${c.id}')">
+            ${cardHTML(c.id, { size: 'md', shiny: hasShiny(c.id), locked: n === 0, badge: SHOW_NEW.has(c.id) ? 'NEW' : '' })}
+            <div class="gi-sub${n ? '' : ' off'}">${n ? `${n} / ${playset(c.id)}${hasShiny(c.id) ? ' · 반짝이' : ''}` : '미보유'}</div>
           </div>`;
-        }).join('') || '<p class="muted">조건에 맞는 카드가 없어요.</p>'}
+        }).join('') || '<p class="empty-msg">조건에 맞는 카드가 없어요</p>'}
       </div>
     </div>`;
 }
@@ -216,31 +177,8 @@ function claimMilestone(i) {
   S.milestones[i] = true;
   S.tickets += m.tickets;
   save();
-  toast(`수집 보상 🎫 팩 ${m.tickets}개 획득!`);
+  toast(`수집 보상 · 팩 ${m.tickets}개를 받았어요`);
   rerender();
-}
-
-function showCardDetail(id, readOnly = false) {
-  const c = CARD_MAP[id], r = RARITY[c.rar];
-  const n = owned(id), ps = playset(id);
-  const canCraft = n < ps && S.dust >= r.craft;
-  showModal(`
-    <div class="detail">
-      ${cardHTML(id, { size: 'lg', shiny: hasShiny(id), locked: !readOnly && n === 0 })}
-      <div class="detail-info">
-        <h2>${n || readOnly ? c.name : '???'}</h2>
-        <div class="tags"><span style="color:${r.color}">${r.name}</span> · ${ELEMENTS[c.el].icon} ${ELEMENTS[c.el].name} · 비용 ${c.cost} · 파워 ${c.pow}</div>
-        <p class="ability">${abilityText(c)}</p>
-        ${readOnly ? '' : `
-        <p>보유 <b>${n}</b> / ${ps}장 ${hasShiny(id) ? '· ✨반짝이 보유' : ''}</p>
-        <div class="row-btns">
-          <button class="btn primary" ${canCraft ? '' : 'disabled'} onclick="craftCard('${id}')">제작 ✨${r.craft}</button>
-          <button class="btn" ${n ? '' : 'disabled'} onclick="dustCard('${id}')">분해 +✨${r.dust}</button>
-        </div>
-        <p class="muted small">${n >= ps ? '덱에 넣을 수 있는 최대 수량을 보유 중이에요.' : S.dust < r.craft ? `가루가 ${r.craft - S.dust} 더 필요해요.` : ''}</p>`}
-        <button class="btn ghost" onclick="closeModal()">닫기</button>
-      </div>
-    </div>`);
 }
 
 function craftCard(id) {
@@ -250,81 +188,82 @@ function craftCard(id) {
   const e = S.coll[id] || (S.coll[id] = { n: 0, s: false });
   e.n++;
   save();
-  toast(`${CARD_MAP[id].name} 제작 완료!`);
   rerender();
-  showCardDetail(id);
+  inspectCard(id);
+  burst(document.querySelector('.insp-card .card'), r.color, 20);
+  toast(`${CARD_MAP[id].name} 제작 완료!`);
 }
 
 function dustCard(id) {
   const e = S.coll[id];
   if (!e || !e.n) return;
-  if (!confirm(`${CARD_MAP[id].name} 1장을 분해할까요?`)) return;
-  e.n--;
-  if (!e.n) e.s = false;
-  S.dust += RARITY[CARD_MAP[id].rar].dust;
-  const inDeck = S.deck.filter(x => x === id).length;
-  if (inDeck > e.n) { S.deck.splice(S.deck.indexOf(id), 1); toast('덱에서도 1장 빠졌어요'); }
-  save();
-  rerender();
-  showCardDetail(id);
+  const c = CARD_MAP[id], gain = RARITY[c.rar].dust;
+  askConfirm('카드 분해', `${c.name} 1장을 분해하고 가루 ${gain}을(를) 받을까요?`, '분해', () => {
+    e.n--;
+    if (!e.n) e.s = false;
+    S.dust += gain;
+    const inDeck = S.deck.filter(x => x === id).length;
+    if (inDeck > e.n) { S.deck.splice(S.deck.indexOf(id), 1); toast('덱에서도 1장 빠졌어요'); }
+    save();
+    rerender();
+    inspectCard(id);
+  }, true);
 }
 
 // ---------- 덱 ----------
+function setDF(v) { DF = v; renderDeck(); }
+
 function renderDeck() {
-  const deckCnt = {};
-  S.deck.forEach(id => deckCnt[id] = (deckCnt[id] || 0) + 1);
-  const sorted = Object.keys(deckCnt).sort((a, b) => CARD_MAP[a].cost - CARD_MAP[b].cost || a.localeCompare(b));
+  const cnt = {};
+  S.deck.forEach(id => cnt[id] = (cnt[id] || 0) + 1);
+  const sorted = [...S.deck].sort((a, b) => CARD_MAP[a].cost - CARD_MAP[b].cost || a.localeCompare(b));
   const curve = [1, 2, 3, 4, 5, 6].map(k => S.deck.filter(id => CARD_MAP[id].cost === k).length);
-  const maxC = Math.max(1, ...curve);
+  const maxC = Math.max(2, ...curve);
   const els = {};
   S.deck.forEach(id => { const e = CARD_MAP[id].el; els[e] = (els[e] || 0) + 1; });
-  const ownedCards = CARDS.filter(c => owned(c.id) > 0 && (CF.el === 'all' || c.el === CF.el));
+  const ownedCards = CARDS.filter(c => owned(c.id) > 0 && (DF === 'all' || c.el === DF));
+  const full = S.deck.length === DECK_SIZE;
 
   $('#app').innerHTML = `
-    <div class="deck-layout">
-      <div class="panel deck-panel">
-        <h2>🃏 내 덱 <span class="${S.deck.length === DECK_SIZE ? 'ok' : 'warn'}">${S.deck.length}/${DECK_SIZE}</span></h2>
-        <div class="curve">${curve.map((v, i) => `<div class="cv"><i style="height:${(v / maxC) * 100}%"></i><span>${v}</span><b>${i + 1}</b></div>`).join('')}</div>
-        <div class="deck-els">${Object.entries(els).map(([e, n]) => `${ELEMENTS[e].icon} ${n}`).join(' · ') || '<span class="muted">비어 있음</span>'}</div>
-        <div class="deck-list">
-          ${sorted.map(id => {
-            const c = CARD_MAP[id];
-            return `<div class="deck-row" onclick="deckRemove('${id}')" style="--rc:${RARITY[c.rar].color};--el2:${ELEMENTS[c.el].grad[1]}">
-              <span class="dr-cost">${c.cost}</span><span class="dr-emoji">${c.emoji}</span>
-              <span class="dr-name">${c.name}</span><span class="dr-pow">${c.pow}</span><span class="dr-n">×${deckCnt[id]}</span></div>`;
-          }).join('') || '<p class="muted">오른쪽에서 카드를 눌러 추가하세요.</p>'}
+    <div class="page">
+      <div class="page-h"><h1>덱</h1><span class="deck-n${full ? ' ok' : ''}">${S.deck.length}/${DECK_SIZE}</span>
+        <div class="ph-right">
+          <button class="btn sm" onclick="clearDeck()">비우기</button>
+          <button class="btn sm blue" onclick="autoDeck()">자동 구성</button>
+        </div></div>
+      <div class="box">
+        <div class="deck-slots">${Array.from({ length: DECK_SIZE }, (_, i) => sorted[i]
+          ? `<div class="slot" onclick="deckRemove('${sorted[i]}')">${cardHTML(sorted[i], { size: 'xs', shiny: hasShiny(sorted[i]) })}</div>`
+          : '<div class="slot empty"></div>').join('')}</div>
+        <div class="deck-meta">
+          <div class="curve">${curve.map((v, i) => `<div class="cv"><em>${v || ''}</em><i style="height:${(v / maxC) * 100}%"></i><span>${i + 1}</span></div>`).join('')}</div>
+          <div class="deck-els">${Object.entries(els).map(([e, k]) => `<span>${elIcon(e)}${k}</span>`).join('') || '<span class="muted">비어 있음</span>'}</div>
         </div>
-        <div class="row-btns">
-          <button class="btn primary" onclick="autoDeck()">자동 구성</button>
-          <button class="btn" onclick="S.deck=[];save();renderDeck()">비우기</button>
-        </div>
-        <p class="muted small">같은 카드는 2장(전설은 1장)까지 · 한 지역에 같은 속성 3장이면 공명 +3, 1~2개 속성으로 모으는 게 유리해요</p>
-        ${S.deck.length === DECK_SIZE ? `<button class="btn primary big wide" onclick="go('battle')">이 덱으로 대전 ⚔️</button>` : ''}
+        <p class="hint-s">위의 카드를 탭하면 빠지고, 아래 카드를 탭하면 들어가요 · 비용 곡선은 1~6 에너지별 장수</p>
       </div>
-      <div class="panel">
-        <div class="filters">
-          ${[['all', '전체'], ...Object.entries(ELEMENTS).map(([k, e]) => [k, e.icon + ' ' + e.name])].map(([v, l]) =>
-            `<button class="chip ${CF.el === v ? 'on' : ''}" onclick="CF.el='${v}';renderDeck()">${l}</button>`).join('')}
-        </div>
-        <div class="grid">
-          ${ownedCards.map(c => {
-            const left = Math.min(owned(c.id), playset(c.id)) - (deckCnt[c.id] || 0);
-            return `<div class="grid-item ${left > 0 ? '' : 'used'}" onclick="deckAdd('${c.id}')">
-              ${cardHTML(c.id, { size: 'mid', shiny: hasShiny(c.id) })}
-              <div class="g-count">${left > 0 ? `추가 가능 ${left}` : '모두 사용'}</div></div>`;
-          }).join('')}
-        </div>
+      <div class="seg">${elSeg(DF, 'setDF')}</div>
+      <div class="grid4">
+        ${ownedCards.map(c => {
+          const left = Math.min(owned(c.id), playset(c.id)) - (cnt[c.id] || 0);
+          return `<div class="gi${left > 0 ? '' : ' used'}" onclick="deckAdd('${c.id}')">
+            ${cardHTML(c.id, { size: 'sm', shiny: hasShiny(c.id) })}
+            ${left > 0 ? `<span class="count-badge">${left}</span>` : ''}
+            <button class="gi-info" onclick="event.stopPropagation();inspectCard('${c.id}')" aria-label="자세히">${ICON.info}</button>
+          </div>`;
+        }).join('') || '<p class="empty-msg">보유한 카드가 없어요</p>'}
       </div>
+      ${full ? `<div class="sticky-cta"><button class="btn cta xl wide" onclick="go('battle')">이 덱으로 대전</button></div>` : ''}
     </div>`;
 }
 
 function deckAdd(id) {
-  if (S.deck.length >= DECK_SIZE) { toast('덱이 가득 찼어요 (12장)'); return; }
+  if (S.deck.length >= DECK_SIZE) { toast(`덱이 가득 찼어요 (${DECK_SIZE}장)`); return; }
   const inDeck = S.deck.filter(x => x === id).length;
   if (inDeck >= Math.min(owned(id), playset(id))) { toast('더 넣을 수 있는 카드가 없어요'); return; }
   S.deck.push(id);
   save();
   renderDeck();
+  renderTabbar();
 }
 
 function deckRemove(id) {
@@ -332,7 +271,10 @@ function deckRemove(id) {
   if (i >= 0) S.deck.splice(i, 1);
   save();
   renderDeck();
+  renderTabbar();
 }
+
+function clearDeck() { S.deck = []; save(); renderDeck(); renderTabbar(); }
 
 function cardScore(c) {
   return c.pow + RARITY[c.rar].order * 1.6 + (c.ab !== 'none' ? 1 : 0) - c.cost * 0.4;
@@ -347,7 +289,7 @@ function autoDeck() {
   const prim = pool.filter(c => top.includes(c.el)).sort((a, b) => cardScore(b) - cardScore(a));
   const rest = pool.filter(c => !top.includes(c.el)).sort((a, b) => cardScore(b) - cardScore(a));
   const deck = [];
-  // 비용 곡선 목표: 1코 2 · 2코 3 · 3코 3 · 4코 2 · 5코 1 · 6코 1 (6턴 동안 에너지를 낭비 없이 쓰도록)
+  // 비용 곡선 목표: 1코 2 · 2코 3 · 3코 3 · 4코 2 · 5코 1 · 6코 1
   const CURVE = { 1: 2, 2: 3, 3: 3, 4: 2, 5: 1, 6: 1 };
   const tryAdd = (list, respectCurve) => {
     for (const c of list) {
@@ -365,48 +307,104 @@ function autoDeck() {
   save();
   toast('보유 카드로 덱을 구성했어요');
   renderDeck();
+  renderTabbar();
+}
+
+// ---------- 미션 ----------
+function rewardLabel(r) {
+  return r.gold ? `${ICON.coin}${r.gold}` : r.tickets ? `${ICON.ticket}${r.tickets}` : '';
+}
+
+function renderMissions() {
+  checkDaily();
+  const need = xpNeed(S.level);
+  const icons = { open: ICON.pack, win: ICON.swords, play: ICON.cards };
+  $('#app').innerHTML = `
+    <div class="page">
+      <div class="page-h"><h1>미션</h1></div>
+      <div class="box lv-card">
+        <div class="lv-big"><small>Lv</small>${S.level}</div>
+        <div class="lv-main">
+          <div class="lv-row"><b>레벨 ${S.level + 1}까지</b><span>${S.xp} / ${need} XP</span></div>
+          <div class="bar"><i style="width:${(S.xp / need) * 100}%"></i></div>
+          <small>레벨이 오를 때마다 팩 1개를 받아요</small>
+        </div>
+      </div>
+      <div class="sec-h">일일 미션<small id="resetTimer">초기화까지 ${fmtTime(msToMidnight())}</small></div>
+      ${MISSIONS.map(m => {
+        const p = Math.min(m.goal, S.daily.prog[m.id] || 0);
+        const done = p >= m.goal, claimed = !!S.daily.claimed[m.id];
+        return `<div class="mission${claimed ? ' claimed' : ''}">
+          <div class="ms-ic">${icons[m.id]}</div>
+          <div class="ms-main">
+            <div class="ms-top"><b>${m.text}</b><span>${p}/${m.goal}</span></div>
+            <div class="bar"><i style="width:${(p / m.goal) * 100}%"></i></div>
+          </div>
+          ${claimed ? '<span class="ms-done">완료</span>'
+            : `<button class="btn sm${done ? ' cta' : ''}" ${done ? '' : 'disabled'} onclick="claimMission('${m.id}')">${rewardLabel(m.reward)}</button>`}
+        </div>`;
+      }).join('')}
+      <div class="sec-h">내 기록</div>
+      <div class="stats">
+        <div class="stat"><b>${S.stats.opened}</b><span>개봉한 팩</span></div>
+        <div class="stat"><b>${uniqueOwned()}</b><span>수집 종류</span></div>
+        <div class="stat"><b>${S.stats.wins}</b><span>승리</span></div>
+        <div class="stat"><b>${S.stats.losses}</b><span>패배</span></div>
+      </div>
+      <div class="center-row"><button class="link-btn danger" onclick="confirmReset()">데이터 초기화</button></div>
+    </div>`;
+}
+
+function claimMission(id) {
+  const m = MISSIONS.find(x => x.id === id);
+  if (!m || S.daily.claimed[id] || (S.daily.prog[id] || 0) < m.goal) return;
+  S.daily.claimed[id] = true;
+  grantReward(m.reward);
+  save();
+  toast('미션 보상을 받았어요');
+  rerender();
+}
+
+function confirmReset() {
+  askConfirm('데이터 초기화', '모든 카드와 진행 상황이 지워지고 처음부터 시작해요.', '초기화', () => {
+    resetSave();
+    B = null;
+    NEXT_AI = null;
+    go('home');
+  }, true);
 }
 
 // ---------- 시작 ----------
-function onboarding() {
-  if (S.tutorialDone) return;
-  showModal(`
-    <h2>엘리멘탈 팩에 오신 걸 환영해요!</h2>
-    <p>불🔥 물💧 풀🌿 번개⚡ 네 속성의 크리처 카드 <b>${CARDS.length}종</b>을 모으고, 덱을 짜서 대전하세요.</p>
-    <ul class="rules">
-      <li>🎁 <b>환영 선물:</b> 팩 ${S.tickets + S.freeCharge}개가 준비돼 있어요</li>
-      <li>🎴 무료 팩이 <b>2시간</b>마다 충전돼요 (최대 2개)</li>
-      <li>⚔️ 대전에서 이기면 골드와 경험치를 받아요. 레벨이 오르면 팩을 줘요</li>
-      <li>✨ 중복 카드는 가루가 되고, 가루로 원하는 카드를 만들 수 있어요</li>
-    </ul>
-    <button class="btn primary big" onclick="S.tutorialDone=true;save();closeModal();startPackOpening()">첫 팩 열기!</button>`);
-}
-
-document.addEventListener('pointermove', e => {
-  const card = e.target.closest && e.target.closest('.card.shiny');
-  if (!card) return;
-  const r = card.getBoundingClientRect();
-  card.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100) + '%');
-  card.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100) + '%');
-  card.classList.add('tilt');
-  const rx = ((e.clientY - r.top) / r.height - 0.5) * -12, ry = ((e.clientX - r.left) / r.width - 0.5) * 12;
-  card.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
-});
-document.addEventListener('pointerout', e => {
-  const card = e.target.closest && e.target.closest('.card.shiny');
-  if (card && !card.contains(e.relatedTarget)) { card.style.transform = ''; card.classList.remove('tilt'); }
-});
-
 window.addEventListener('DOMContentLoaded', () => {
+  injectElementStyles();
   loadState();
-  document.querySelectorAll('.nav button').forEach(b => b.onclick = () => go(b.dataset.s));
   go('home');
-  onboarding();
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeInspect(); closeSheet(); }
+  });
+
   setInterval(() => {
     const before = S.freeCharge;
     tickFree();
-    if (S.freeCharge !== before) { save(); if (CURRENT === 'home') renderHome(); renderHeader(); }
+    if (S.freeCharge !== before) {
+      save();
+      renderHeader();
+      if (CURRENT === 'home' && !CUTTING && $('#overlay').classList.contains('hidden')) renderHome();
+    }
     const ft = document.getElementById('freeTimer');
-    if (ft && S.freeCharge < FREE_CAP) ft.textContent = `· 다음 충전 ${fmtTime(freeRemainMs())}`;
+    if (ft && S.freeCharge < FREE_CAP) {
+      ft.textContent = `다음 충전 ${fmtTime(freeRemainMs())}`;
+      const fb = document.getElementById('freeBar');
+      if (fb) fb.style.width = ((1 - freeRemainMs() / FREE_INTERVAL) * 100) + '%';
+    }
+    const rt = document.getElementById('resetTimer');
+    if (rt) rt.textContent = '초기화까지 ' + fmtTime(msToMidnight());
+    if (S.daily.date !== todayStr()) {
+      checkDaily();
+      save();
+      renderHeader();
+      if (CURRENT === 'missions') renderMissions();
+    }
   }, 1000);
 });

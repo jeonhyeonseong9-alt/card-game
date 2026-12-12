@@ -1,4 +1,4 @@
-// ===== 팩 개봉: 확률, 천장, 중복 방지, 개봉 연출 =====
+// ===== 팩: 확률 · 천장 · 중복 방지 + 개봉 연출(밀어서 뜯기 → 카드 더미 → 결과) =====
 
 function rollW(w) {
   const r = Math.random();
@@ -22,15 +22,15 @@ function consumePack() {
 }
 
 function buyPack() {
-  if (S.gold < PACK_PRICE) { toast('골드가 부족해요. 대전과 미션으로 모을 수 있어요.'); return; }
+  if (S.gold < PACK_PRICE) { toast('골드가 부족해요 · 대전과 미션으로 모을 수 있어요'); return; }
   S.gold -= PACK_PRICE;
   S.tickets++;
   save();
-  toast('🎫 팩 1개를 구매했어요!');
+  toast('팩 1개를 구매했어요');
   rerender();
 }
 
-// 중복 방지: 아직 덱에 넣을 수 있는 만큼 모으지 못한 카드를 먼저 뽑는다
+// 중복 방지: 덱에 넣을 수 있는 만큼 모으지 못한 카드를 먼저 뽑는다
 function pickCard(rar) {
   const pool = CARDS.filter(c => c.rar === rar);
   const notFull = pool.filter(c => owned(c.id) < playset(c.id));
@@ -76,151 +76,280 @@ function openPack() {
   return { cards, god, pityHit };
 }
 
-// ---------- 개봉 연출 ----------
-let PACK_RES = null;
-let PACK_FLIPPED = new Set();
+function pityText() {
+  return `영웅 확정까지 <b>${PACK_RATES.pityE - S.pity.e}</b>팩 · 전설 확정까지 <b>${PACK_RATES.pityL - S.pity.l}</b>팩`;
+}
 
-function startPackOpening() {
-  if (!canOpenPack()) { toast('열 수 있는 팩이 없어요. 골드로 구매하거나 무료 팩 충전을 기다려 주세요.'); return; }
+function noPackToast() {
+  toast(S.gold >= PACK_PRICE ? '열 수 있는 팩이 없어요 · 골드로 구매할 수 있어요'
+    : `다음 무료 팩까지 ${fmtTime(freeRemainMs())}`);
+}
+
+// ---------- 팩 그래픽 ----------
+function packHTML(extra = '') {
+  return `<div class="pk ${extra}">
+    <div class="pk-face">
+      <div class="pk-crimp t"></div><div class="pk-crimp b"></div>
+      <div class="pk-brand">ELEMENTAL</div>
+      <div class="pk-set">원소의 각성</div>
+      <div class="pk-hero"><span>🐉</span></div>
+      <div class="pk-orbs">${Object.keys(ELEMENTS).map(k => elIcon(k)).join('')}</div>
+      <div class="pk-count">카드 5장</div>
+      <div class="pk-foil"></div>
+    </div>
+  </div>`;
+}
+
+// 팩 윗부분을 옆으로 밀어서 뜯는 제스처 (탭하면 자동으로 뜯김)
+function attachCut(stack, onCut, onTap) {
+  let g = null;
+  const fill = stack.querySelector('.cut-fill');
+  stack.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (stack.classList.contains('torn')) return;
+    g = { id: e.pointerId, x0: e.clientX, r: stack.getBoundingClientRect(), t0: Date.now(), max: 0 };
+    try { stack.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
+    stack.classList.add('cutting');
+  });
+  stack.addEventListener('pointermove', e => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x0;
+    g.max = Math.max(g.max, Math.abs(dx));
+    if (!canOpenPack()) return;
+    const a = ((g.x0 - g.r.left) / g.r.width) * 100;
+    const b = Math.max(0, Math.min(100, ((e.clientX - g.r.left) / g.r.width) * 100));
+    fill.style.transition = 'none';
+    fill.style.left = Math.min(a, b) + '%';
+    fill.style.width = Math.abs(b - a) + '%';
+    if (Math.abs(dx) > g.r.width * 0.55) {
+      g = null;
+      fill.style.left = '0';
+      fill.style.width = '100%';
+      onCut();
+    }
+  });
+  const end = e => {
+    if (!g || e.pointerId !== g.id) return;
+    const gg = g;
+    g = null;
+    stack.classList.remove('cutting');
+    if (e.type === 'pointerup' && gg.max < 10 && Date.now() - gg.t0 < 600) { onTap(); return; }
+    fill.style.transition = 'width .25s';
+    fill.style.width = '0';
+  };
+  stack.addEventListener('pointerup', end);
+  stack.addEventListener('pointercancel', end);
+}
+
+let PACK_RES = null, REVEAL_I = 0, CUTTING = false;
+
+function doCut() {
+  if (CUTTING) return;
+  if (!canOpenPack()) { noPackToast(); return; }
+  const st = document.getElementById('pkStack');
+  CUTTING = true;
   consumePack();
   PACK_RES = openPack();
-  PACK_FLIPPED = new Set();
   renderHeader();
-  const ov = document.getElementById('overlay');
-  ov.className = 'overlay';
-  ov.innerHTML = `
-    <div class="pack-stage">
-      <div class="pack ${PACK_RES.god ? 'god' : ''}" id="packEl" onclick="tearPack()">
-        <div class="pack-shine"></div>
-        <div class="pack-icons">🔥💧🌿⚡</div>
-        <div class="pack-logo">ELEMENTAL<b>PACK</b></div>
-        <div class="pack-sub">카드 5장 · 마지막 장은 희귀 이상</div>
-        <div class="pack-hint">탭해서 개봉!</div>
-      </div>
-    </div>`;
+  vibrate(18);
+  if (st) { st.classList.remove('cutting'); st.classList.add('torn'); }
+  setTimeout(() => { CUTTING = false; showStack(); }, st ? 640 : 0);
 }
 
-function tearPack() {
-  const p = document.getElementById('packEl');
-  if (!p || p.classList.contains('tearing')) return;
-  p.classList.add('tearing');
-  setTimeout(showPackCards, 950);
+function autoCutHome() {
+  if (CUTTING) return;
+  if (!canOpenPack()) { noPackToast(); return; }
+  const fill = document.getElementById('cutFill');
+  const st = document.getElementById('pkStack');
+  if (!fill || !st) { doCut(); return; }
+  st.classList.add('cutting');
+  fill.style.transition = 'width .32s ease-in';
+  fill.style.left = '0';
+  requestAnimationFrame(() => { fill.style.width = '100%'; });
+  setTimeout(doCut, 360);
 }
 
-function showPackCards() {
+// ---------- 카드 더미 공개 ----------
+function stackItemHTML(r, i) {
+  const c = CARD_MAP[r.id];
+  const special = c.rar === 'R' || c.rar === 'E' || c.rar === 'L' || r.shiny;
+  const badge = r.isNew ? 'NEW' : r.newShiny ? '반짝 NEW' : '';
+  const cls = special ? `down glow-${c.rar}${r.shiny ? ' glow-shiny' : ''}` : 'flipped';
+  return `<div class="stk ${cls}" id="stk${i}" style="--d:${i * 70}ms">
+    <div class="stk-in">
+      <div class="stk-back">${cardBackHTML('xl')}</div>
+      <div class="stk-front">${cardHTML(r.id, { size: 'xl', shiny: r.shiny, badge })}
+        ${r.dust ? `<div class="dust-tag">중복 · ${ICON.dust}+${r.dust}</div>` : ''}</div>
+    </div>
+  </div>`;
+}
+
+function showStack() {
   const res = PACK_RES;
-  const ov = document.getElementById('overlay');
-  const banner = res.god ? '<div class="god-banner">✨ 갓팩 등장! 전부 희귀 이상! ✨</div>'
-    : res.pityHit ? `<div class="pity-banner">천장 발동! ${RARITY[res.pityHit].name} 확정</div>` : '';
+  REVEAL_I = 0;
+  const ov = $('#overlay');
+  ov.className = 'overlay stage';
   ov.innerHTML = `
-    <div class="reveal-stage">
-      ${banner}
-      <div class="reveal-row">
-        ${res.cards.map((r, i) => {
-          const c = CARD_MAP[r.id];
-          const glow = (c.rar === 'C' || c.rar === 'U') ? '' : 'glow-' + c.rar;
-          const badge = r.isNew ? 'NEW' : r.newShiny ? '반짝 NEW' : '';
-          return `
-          <div class="flip ${glow} ${r.shiny ? 'glow-shiny' : ''}" id="flip${i}" onclick="flipCard(${i})" style="animation-delay:${i * 0.08}s">
-            <div class="flip-inner">
-              <div class="flip-back"><div class="back-logo">◆</div><div class="back-text">ELEMENTAL</div></div>
-              <div class="flip-front">
-                ${cardHTML(r.id, { shiny: r.shiny, badge })}
-                ${r.dust ? `<div class="dust-gain">중복 → ✨${r.dust} 가루</div>` : ''}
-              </div>
-            </div>
-          </div>`;
-        }).join('')}
-      </div>
-      <p class="reveal-tip">빛나는 카드일수록 희귀해요 — 하나씩 뒤집어 보세요</p>
-      <div class="reveal-actions" id="revealActions">
-        <button class="btn" onclick="flipAll()">모두 뒤집기</button>
-      </div>
-    </div>`;
+    <div class="stg-top">
+      <div class="stg-dots">${res.cards.map(() => '<i></i>').join('')}</div>
+      <button class="txt-btn" onclick="showSummary()">모두 보기</button>
+    </div>
+    ${res.god ? '<div class="stg-banner god">갓팩! 전부 희귀 이상</div>'
+      : res.pityHit ? `<div class="stg-banner">천장 발동 · ${RARITY[res.pityHit].name} 확정</div>` : ''}
+    <div class="stack" id="stack">${res.cards.map(stackItemHTML).join('')}</div>
+    <div class="stg-tip" id="stgTip"></div>`;
+  restack();
+  attachStackGesture($('#stack'));
 }
 
-function flipCard(i) {
-  if (PACK_FLIPPED.has(i)) return;
-  PACK_FLIPPED.add(i);
-  const el = document.getElementById('flip' + i);
-  el.classList.add('flipped');
-  const r = PACK_RES.cards[i];
-  const rar = CARD_MAP[r.id].rar;
-  if (rar === 'L' || rar === 'E' || r.shiny) {
-    burst(el, rar === 'L' ? '#ffd65a' : r.shiny ? '#9ff' : '#c58bff', rar === 'L' ? 34 : 20);
-    if (rar === 'L') flashScreen();
+function topStk() { return document.getElementById('stk' + REVEAL_I); }
+
+function restack() {
+  PACK_RES.cards.forEach((_, i) => {
+    const el = document.getElementById('stk' + i);
+    if (!el) return;
+    const rel = i - REVEAL_I;
+    el.classList.toggle('top', rel === 0);
+    if (rel < 0) return;
+    el.style.setProperty('--rel', rel);
+    el.style.zIndex = String(50 - rel);
+  });
+  document.querySelectorAll('.stg-dots i').forEach((d, i) => {
+    d.className = i < REVEAL_I ? 'done' : i === REVEAL_I ? 'on' : '';
+  });
+  const tip = $('#stgTip'), top = topStk();
+  if (tip) {
+    tip.innerHTML = !top ? '' : !top.classList.contains('flipped') ? '빛나는 카드! 탭해서 뒤집어 보세요'
+      : IS_TOUCH ? '탭하거나 옆으로 넘기기 · <b>길게 누른 채 움직이면 3D</b>'
+        : '클릭하거나 옆으로 넘기기 · <b>우클릭 드래그로 3D</b>';
   }
-  if (PACK_FLIPPED.size === PACK_RES.cards.length) packDone();
 }
 
-function flipAll() {
-  PACK_RES.cards.forEach((_, i) => setTimeout(() => flipCard(i), i * 220));
+function attachStackGesture(stage) {
+  let g = null;
+  stage.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (REVEAL_I >= PACK_RES.cards.length) return;
+    g = { id: e.pointerId, x0: e.clientX, moved: false };
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!g || e.pointerId !== g.id) return;
+    if (Tilt.active()) { g = null; return; }
+    const dx = e.clientX - g.x0;
+    if (!g.moved && Math.abs(dx) > 10) g.moved = true;
+    const el = topStk();
+    if (g.moved && el && el.classList.contains('flipped')) {
+      el.style.transition = 'none';
+      el.style.transform = `translateX(${dx}px) rotate(${dx / 16}deg)`;
+    }
+  });
+  const end = e => {
+    if (!g || e.pointerId !== g.id) return;
+    const gg = g;
+    g = null;
+    if (Tilt.active() || Date.now() - Tilt.lastEnd() < 80) return;
+    const el = topStk();
+    if (!el) return;
+    const dx = e.clientX - gg.x0;
+    if (e.type === 'pointercancel') { el.style.transition = ''; el.style.transform = ''; return; }
+    if (!gg.moved) { stackAdvance(-1); return; }
+    if (Math.abs(dx) > 70 && el.classList.contains('flipped')) stackAdvance(Math.sign(dx));
+    else { el.style.transition = ''; el.style.transform = ''; }
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
 }
 
-function packDone() {
+function stackAdvance(dir) {
+  const total = PACK_RES.cards.length;
+  if (REVEAL_I >= total) return;
+  const el = topStk();
+  if (!el.classList.contains('flipped')) { revealStk(el, REVEAL_I); return; }
+  el.style.transition = 'transform .42s cubic-bezier(.45,.05,.55,.95), opacity .42s';
+  el.style.transform = `translateX(${dir * 135}%) translateY(-6%) rotate(${dir * 24}deg)`;
+  el.style.opacity = '0';
+  el.style.pointerEvents = 'none';
+  REVEAL_I++;
+  restack();
+  if (REVEAL_I >= total) setTimeout(showSummary, 380);
+}
+
+function revealStk(el, i) {
+  el.classList.add('flipped');
+  el.classList.remove('down');
+  const r = PACK_RES.cards[i], c = CARD_MAP[r.id];
+  restack();
+  setTimeout(() => {
+    if (c.rar === 'L') { flashScreen(); burst(el, '#FFC93D', 38); vibrate([20, 40, 70]); popLabel('전설!', 'L'); }
+    else if (c.rar === 'E') { burst(el, '#A774FF', 24); vibrate(28); popLabel('영웅!', 'E'); }
+    else if (c.rar === 'R') { burst(el, '#5E9BFF', 14); }
+    if (r.shiny) { burst(el, '#5FE3F0', 18); if (c.rar !== 'L' && c.rar !== 'E') popLabel('반짝이!', 'S'); }
+  }, 300);
+}
+
+function showSummary() {
   const res = PACK_RES;
+  if (!res) return;
+  REVEAL_I = res.cards.length;
   const newCnt = res.cards.filter(r => r.isNew).length;
   const dust = res.cards.reduce((a, r) => a + r.dust, 0);
   const best = res.cards.map(r => CARD_MAP[r.id]).sort((a, b) => RARITY[b.rar].order - RARITY[a.rar].order)[0];
-  const box = document.getElementById('revealActions');
-  setTimeout(() => {
-    box.innerHTML = `
-      <div class="pack-summary">
-        신규 카드 <b>${newCnt}</b>장 · 최고 등급 <b style="color:${RARITY[best.rar].color}">${RARITY[best.rar].name}</b>
-        ${dust ? ` · 가루 <b>+${dust}</b>` : ''}
-        <div class="pity-line">${pityText()}</div>
+  const ov = $('#overlay');
+  ov.className = 'overlay stage';
+  ov.innerHTML = `
+    <div class="sum">
+      <div class="sum-head">
+        <h2>획득한 카드</h2>
+        <p>신규 <b>${newCnt}</b>장 · 최고 등급 <b style="color:${RARITY[best.rar].color}">${RARITY[best.rar].name}</b>${dust ? ` · 가루 <b>+${dust}</b>` : ''}</p>
       </div>
-      ${canOpenPack() ? `<button class="btn primary" onclick="startPackOpening()">한 팩 더 열기 (${packCount()})</button>` : ''}
-      <button class="btn" onclick="closeOverlay()">닫기</button>`;
-  }, 650);
+      <div class="sum-grid">
+        ${res.cards.map((r, i) => `
+          <div class="sum-item" style="--d:${i * 60}ms" onclick="inspectCard('${r.id}', {shiny:${r.shiny}, readOnly:true})">
+            ${cardHTML(r.id, { size: 'md', shiny: r.shiny, badge: r.isNew ? 'NEW' : '' })}
+            ${r.dust ? `<span class="dust-tag sm">${ICON.dust}+${r.dust}</span>` : ''}
+          </div>`).join('')}
+      </div>
+      <div class="sum-tip">${ICON.rotate}${IS_TOUCH ? '카드를 길게 누른 채 움직이면 3D로 볼 수 있어요' : '카드를 우클릭한 채 움직이면 3D로 볼 수 있어요'}</div>
+      <div class="sum-pity">${pityText()}</div>
+      <div class="sum-actions">
+        <button class="btn" onclick="closeOverlay()">확인</button>
+        ${canOpenPack() ? `<button class="btn cta" onclick="openAnother()">한 팩 더 <span class="cnt">${packCount()}</span></button>` : ''}
+      </div>
+    </div>`;
 }
 
-function pityText() {
-  const toE = PACK_RATES.pityE - S.pity.e;
-  const toL = PACK_RATES.pityL - S.pity.l;
-  return `영웅 이상 확정까지 <b>${toE}</b>팩 · 전설 확정까지 <b>${toL}</b>팩`;
+function openAnother() {
+  closeOverlay();
+  setTimeout(autoCutHome, 520);
 }
 
-function burst(el, color, n) {
-  const rect = el.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
-  for (let k = 0; k < n; k++) {
-    const p = document.createElement('div');
-    p.className = 'particle';
-    const ang = Math.random() * Math.PI * 2, dist = 80 + Math.random() * 160;
-    p.style.cssText = `left:${cx}px;top:${cy}px;background:${color};--dx:${Math.cos(ang) * dist}px;--dy:${Math.sin(ang) * dist}px`;
-    document.body.appendChild(p);
-    setTimeout(() => p.remove(), 1000);
-  }
-}
-
-function flashScreen() {
-  const f = document.createElement('div');
-  f.className = 'screen-flash';
-  document.body.appendChild(f);
-  setTimeout(() => f.remove(), 800);
+function closeOverlay() {
+  const ov = $('#overlay');
+  ov.className = 'overlay hidden';
+  ov.innerHTML = '';
+  rerender();
 }
 
 function showRates() {
   const pct = x => (x * 100).toFixed(1) + '%';
-  const row = (name, w) => `<tr><td>${name}</td>${['C', 'U', 'R', 'E', 'L'].map(k =>
-    `<td style="color:${RARITY[k].color}">${w[k] ? pct(w[k]) : '-'}</td>`).join('')}</tr>`;
-  showModal(`
-    <h2>확률 공개</h2>
+  const keys = ['C', 'U', 'R', 'E', 'L'];
+  const row = (name, w) => `<tr><th>${name}</th>${keys.map(k => `<td>${w[k] ? pct(w[k]) : '–'}</td>`).join('')}</tr>`;
+  openSheet(`
+    <h2 class="sh-title">확률 정보</h2>
     <table class="rates">
-      <tr><th>슬롯</th>${['C', 'U', 'R', 'E', 'L'].map(k => `<th style="color:${RARITY[k].color}">${RARITY[k].name}</th>`).join('')}</tr>
+      <tr><th></th>${keys.map(k => `<th><i class="rdot" style="--rc:${RARITY[k].color}"></i>${RARITY[k].name}</th>`).join('')}</tr>
       ${row('1~3번째', PACK_RATES.slot123)}
       ${row('4번째', PACK_RATES.slot4)}
       ${row('5번째', PACK_RATES.slot5)}
-      ${row('갓팩(각 슬롯)', PACK_RATES.godSlot)}
+      ${row('갓팩', PACK_RATES.godSlot)}
     </table>
     <ul class="rate-notes">
-      <li>모든 카드는 <b>${pct(PACK_RATES.shiny)}</b> 확률로 <b>반짝이 카드</b>로 나와요.</li>
-      <li><b>${pct(PACK_RATES.god)}</b> 확률로 5장 모두 희귀 이상인 <b>갓팩</b>이 나와요.</li>
-      <li><b>천장:</b> ${PACK_RATES.pityE}팩 안에 영웅 이상, ${PACK_RATES.pityL}팩 안에 전설이 반드시 나와요.</li>
-      <li><b>중복 방지:</b> 덱에 넣을 수 있는 만큼(일반~영웅 2장, 전설 1장) 모으기 전까지는 같은 등급의 다른 카드가 먼저 나와요.</li>
-      <li>넘치는 중복 카드는 자동으로 <b>가루</b>가 되고, 가루로 원하는 카드를 만들 수 있어요.</li>
+      <li>모든 카드는 <b>${pct(PACK_RATES.shiny)}</b> 확률로 <b>반짝이</b>로 나와요</li>
+      <li><b>${pct(PACK_RATES.god)}</b> 확률로 5장 모두 희귀 이상인 <b>갓팩</b>이 나와요</li>
+      <li><b>천장</b> ${PACK_RATES.pityE}팩 안에 영웅 이상, ${PACK_RATES.pityL}팩 안에 전설 확정</li>
+      <li><b>중복 방지</b> 덱 최대 수량(일반~영웅 2장, 전설 1장)을 채우기 전엔 다른 카드가 먼저 나와요</li>
+      <li>넘치는 중복은 자동으로 <b>가루</b>가 되고, 가루로 원하는 카드를 만들 수 있어요</li>
     </ul>
-    <div class="pity-line">${pityText()}</div>
-    <button class="btn" onclick="closeModal()">닫기</button>`);
+    <div class="sh-pity">${pityText()}</div>
+    <button class="btn wide" onclick="closeSheet()">닫기</button>`);
 }

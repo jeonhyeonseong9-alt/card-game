@@ -28,6 +28,12 @@ function todayStr() {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
 
+function msToMidnight() {
+  const d = new Date();
+  const m = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+  return m - d;
+}
+
 function newState() {
   const coll = {};
   STARTER.forEach(id => { coll[id] = coll[id] || { n: 0, s: false }; coll[id].n++; });

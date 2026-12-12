@@ -1,18 +1,30 @@
 // ===== 게임 데이터: 속성 / 희귀도 / 카드 / 지형 / 확률 =====
 
 const ELEMENTS = {
-  fire:    { name: '불',   icon: '🔥', grad: ['#ffb36b', '#c4281c'] },
-  water:   { name: '물',   icon: '💧', grad: ['#86dcff', '#1d4fc4'] },
-  grass:   { name: '풀',   icon: '🌿', grad: ['#b6ec7f', '#1f7a3a'] },
-  thunder: { name: '번개', icon: '⚡', grad: ['#fff38a', '#c98a12'] },
+  fire: {
+    name: '불', icon: '🔥', color: '#FF6B3D', light: '#FFE3C9', deep: '#FF8F52',
+    pattern: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="#fff" fill-opacity=".3"><path d="M10 3c.7 2.3 3.4 3.5 3.4 6.9a3.4 3.4 0 0 1-6.8 0c0-1.4.7-2.4 1.4-3.2.1 1.2.7 1.9 1.5 2.2-.7-1.9-.4-4 .5-5.9z"/><path d="M30 23c.7 2.3 3.4 3.5 3.4 6.9a3.4 3.4 0 0 1-6.8 0c0-1.4.7-2.4 1.4-3.2.1 1.2.7 1.9 1.5 2.2-.7-1.9-.4-4 .5-5.9z"/></svg>',
+  },
+  water: {
+    name: '물', icon: '💧', color: '#3D9BFF', light: '#D8EEFF', deep: '#5CA9FF',
+    pattern: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="2" stroke-linecap="round"><path d="M2 12c4-4 8-4 12 0s8 4 12 0 8-4 12 0"/><path d="M2 32c4-4 8-4 12 0s8 4 12 0 8-4 12 0"/></svg>',
+  },
+  grass: {
+    name: '풀', icon: '🌿', color: '#34B864', light: '#DEF6D3', deep: '#63C77B',
+    pattern: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="#fff" fill-opacity=".32"><path d="M5 17C4.6 10 8.6 5.6 16 5c.4 7.4-3.8 11.6-11 12z"/><path d="M25 37c-.4-7 3.6-11.4 11-12 .4 7.4-3.8 11.6-11 12z"/></svg>',
+  },
+  thunder: {
+    name: '번개', icon: '⚡', color: '#F2B300', light: '#FFF4C2', deep: '#FFC93D',
+    pattern: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="#fff" fill-opacity=".4"><path d="M11 2L5 11h4l-1 7 6-9h-4z"/><path d="M31 22l-6 9h4l-1 7 6-9h-4z"/></svg>',
+  },
 };
 
 const RARITY = {
-  C: { name: '일반', color: '#a7b0ba', dust: 5,   craft: 40,   order: 0 },
-  U: { name: '고급', color: '#4fd17a', dust: 20,  craft: 100,  order: 1 },
-  R: { name: '희귀', color: '#3d9bff', dust: 50,  craft: 400,  order: 2 },
-  E: { name: '영웅', color: '#b866ff', dust: 200, craft: 1600, order: 3 },
-  L: { name: '전설', color: '#ffb627', dust: 800, craft: 3200, order: 4 },
+  C: { name: '일반', color: '#9AA4B5', dust: 5,   craft: 40,   order: 0 },
+  U: { name: '고급', color: '#2FBF71', dust: 20,  craft: 100,  order: 1 },
+  R: { name: '희귀', color: '#3D7BFF', dust: 50,  craft: 400,  order: 2 },
+  E: { name: '영웅', color: '#9B5CFF', dust: 200, craft: 1600, order: 3 },
+  L: { name: '전설', color: '#F0A500', dust: 800, craft: 3200, order: 4 },
 };
 
 // [id, 이름, 속성, 희귀도, 비용, 파워, 능력, 수치, 그림]
@@ -73,46 +85,46 @@ const CARD_DEFS = [
   ['t12', '천공의 제왕 볼트라', 'thunder', 'L', 6, 7, 'chain', 3, '🌩️'],
 ];
 
-const CARDS = CARD_DEFS.map(([id, name, el, rar, cost, pow, ab, val, emoji]) =>
-  ({ id, name, el, rar, cost, pow, ab, val, emoji }));
+const CARDS = CARD_DEFS.map(([id, name, el, rar, cost, pow, ab, val, emoji], i) =>
+  ({ id, name, el, rar, cost, pow, ab, val, emoji, no: i + 1 }));
 const CARD_MAP = Object.fromEntries(CARDS.map(c => [c.id, c]));
 
 function abilityText(c) {
   const v = c.val, el = ELEMENTS[c.el].name;
   switch (c.ab) {
-    case 'rally':    return `<b>등장:</b> 이 지역의 다른 아군 카드 파워 +${v}`;
-    case 'kin':      return `<b>등장:</b> 모든 지역의 다른 아군 ${el} 카드 파워 +${v}`;
-    case 'burn':     return `<b>등장:</b> 이 지역의 적 카드 전부 파워 -${v}`;
-    case 'burn_all': return `<b>등장:</b> 모든 지역의 적 카드 전부 파워 -${v}`;
-    case 'draw':     return `<b>등장:</b> 카드 ${v}장 드로우`;
-    case 'surge':    return `<b>등장:</b> 다음 턴 에너지 +${v}`;
-    case 'terrain':  return `<b>등장:</b> 이 지역 지형이 ${el} 속성이면 파워 +${v}`;
-    case 'late':     return `<b>등장:</b> 마지막 턴에 내면 파워 +${v}`;
-    case 'snipe':    return `<b>등장:</b> 이 지역에서 가장 강한 적 파워 -${v}`;
-    case 'chain':    return `<b>등장:</b> 모든 지역에서 각각 가장 강한 적 파워 -${v}`;
-    case 'lone':     return `<b>등장:</b> 이 지역에 다른 아군이 없으면 파워 +${v}`;
-    case 'swarm':    return `<b>등장:</b> 이 지역의 다른 아군 1장당 파워 +${v}`;
-    case 'destroy':  return `<b>등장:</b> 이 지역에서 가장 약한 적 카드 1장 파괴`;
-    case 'tide':     return `<b>등장:</b> 이 지역의 다른 아군 카드 파워 2배`;
-    case 'grow':     return `<b>턴 종료 시:</b> 파워 +${v}`;
-    case 'aura':     return `<b>지속:</b> 이 지역의 다른 아군 카드 파워 +${v}`;
-    default:         return '<i>능력 없음 — 기본 스탯이 높은 카드</i>';
+    case 'rally':    return `<b>등장</b> 이 지역의 다른 아군 카드 파워 +${v}`;
+    case 'kin':      return `<b>등장</b> 모든 지역의 다른 아군 ${el} 카드 파워 +${v}`;
+    case 'burn':     return `<b>등장</b> 이 지역의 적 카드 전부 파워 -${v}`;
+    case 'burn_all': return `<b>등장</b> 모든 지역의 적 카드 전부 파워 -${v}`;
+    case 'draw':     return `<b>등장</b> 카드 ${v}장 드로우`;
+    case 'surge':    return `<b>등장</b> 다음 턴 에너지 +${v}`;
+    case 'terrain':  return `<b>등장</b> 이 지역 지형이 ${el} 속성이면 파워 +${v}`;
+    case 'late':     return `<b>등장</b> 마지막 턴에 내면 파워 +${v}`;
+    case 'snipe':    return `<b>등장</b> 이 지역에서 가장 강한 적 파워 -${v}`;
+    case 'chain':    return `<b>등장</b> 모든 지역에서 각각 가장 강한 적 파워 -${v}`;
+    case 'lone':     return `<b>등장</b> 이 지역에 다른 아군이 없으면 파워 +${v}`;
+    case 'swarm':    return `<b>등장</b> 이 지역의 다른 아군 1장당 파워 +${v}`;
+    case 'destroy':  return `<b>등장</b> 이 지역에서 가장 약한 적 카드 1장 파괴`;
+    case 'tide':     return `<b>등장</b> 이 지역의 다른 아군 카드 파워 2배`;
+    case 'grow':     return `<b>턴 종료</b> 파워 +${v}`;
+    case 'aura':     return `<b>지속</b> 이 지역의 다른 아군 카드 파워 +${v}`;
+    default:         return '<i>능력 없음 · 기본 능력치가 높아요</i>';
   }
 }
 
-// 대전 지형 (마블 스냅의 '지역'처럼 판마다 규칙을 바꿔 매 판을 다르게)
+// 대전 지형 (판마다 규칙을 바꿔 매 판을 다르게)
 const TERRAINS = [
-  { id: 'volcano', name: '화산 지대',   icon: '🌋', text: '불 카드 파워 +2',   el: 'fire' },
-  { id: 'lake',    name: '푸른 호수',   icon: '🌊', text: '물 카드 파워 +2',   el: 'water' },
-  { id: 'forest',  name: '고대 숲',     icon: '🌲', text: '풀 카드 파워 +2',   el: 'grass' },
-  { id: 'storm',   name: '뇌운 고원',   icon: '⛈️', text: '번개 카드 파워 +2', el: 'thunder' },
-  { id: 'plain',   name: '고요한 평원', icon: '🏞️', text: '특수 효과 없음' },
-  { id: 'narrow',  name: '좁은 협곡',   icon: '🏔️', text: '양쪽 모두 카드 2장까지', cap: 2 },
-  { id: 'altar',   name: '축복의 제단', icon: '⛩️', text: '모든 카드 파워 +1', all: 1 },
-  { id: 'swamp',   name: '수렁 늪',     icon: '🪵', text: '비용 4 이상 카드 파워 -2', heavy: -2 },
+  { id: 'volcano', name: '화산 지대',   icon: '🌋', text: '불 카드 +2',   el: 'fire',    tint: '#FFE4D4' },
+  { id: 'lake',    name: '푸른 호수',   icon: '🌊', text: '물 카드 +2',   el: 'water',   tint: '#DCEEFF' },
+  { id: 'forest',  name: '고대 숲',     icon: '🌲', text: '풀 카드 +2',   el: 'grass',   tint: '#DDF4E0' },
+  { id: 'storm',   name: '뇌운 고원',   icon: '⛈️', text: '번개 카드 +2', el: 'thunder', tint: '#FFF3C8' },
+  { id: 'plain',   name: '고요한 평원', icon: '🏞️', text: '효과 없음',                    tint: '#EEF1F6' },
+  { id: 'narrow',  name: '좁은 협곡',   icon: '🏔️', text: '양쪽 2장까지', cap: 2,         tint: '#ECE7F8' },
+  { id: 'altar',   name: '축복의 제단', icon: '⛩️', text: '모든 카드 +1', all: 1,         tint: '#FFF0D8' },
+  { id: 'swamp',   name: '수렁 늪',     icon: '🪵', text: '비용 4+ 카드 -2', heavy: -2,   tint: '#E7ECDF' },
 ];
 
-// 팩 확률 (하스스톤처럼 공개 + 천장 + 중복 방지)
+// 팩 확률 (공개 + 천장 + 중복 방지)
 const PACK_RATES = {
   slot123: { C: 0.78, U: 0.22 },
   slot4:   { U: 0.70, R: 0.25, E: 0.05 },
